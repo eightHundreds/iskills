@@ -10,6 +10,8 @@
 
 `iskills` 同时提供供人使用的全屏 TUI，以及供 Agent 和脚本调用的非交互 JSON CLI。两者共同管理个人收藏夹中的技能和 MCP 配置。
 
+![iskills TUI 演示](./demo/demo-zh.gif)
+
 ## 为什么用 iskills
 
 技能往往散落在仓库、Agent 全局目录和项目目录里。`iskills` 用**一份个人收藏夹**作为真相源，再安装到 Agent 已经会扫描的位置：

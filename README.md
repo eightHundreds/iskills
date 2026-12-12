@@ -10,6 +10,8 @@
 
 `iskills` provides a full-screen TUI for people and a non-interactive JSON CLI for agents and scripts. Both manage skills and MCP configurations in one personal collection.
 
+![iskills TUI demo](./demo/demo.gif)
+
 ## Why iskills
 
 Agent skills scatter across repos, global dirs, and project folders. `iskills` keeps a **single personal collection** as the source of truth, then installs into the places your agents already look:
