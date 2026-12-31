@@ -32,7 +32,10 @@ import {
   removeSkillLocations,
   renameCollectionTag,
   unbindCollectedSkillSource,
+  updateCollectionSkillMetadata,
+  updateCollectionSkillMetadataBatch,
 } from '../domain/collection-write.js';
+import { normalizeNewSkillTagName } from '../domain/tags.js';
 import {
   canonicalizePath,
   collectSkillSourceRoots,
@@ -329,11 +332,12 @@ async function handleTags(host: BrowserActionHost, skills: Skill[]): Promise<voi
     t('cmd.addTagsForSkills', { count: skills.length })
   );
   if (!added?.length) return;
-  await Promise.all(skills.map(async (skill) => {
-    const metadata = await readMetadata(skill.name);
-    metadata.tags = [...new Set([...metadata.tags, ...added])];
-    await writeMetadata(metadata);
+  const normalizedAdded = added.map(normalizeNewSkillTagName);
+  const changes = await Promise.all(skills.map(async (skill) => {
+    const before = await readMetadata(skill.name);
+    return { before, after: { ...before, tags: [...new Set([...before.tags, ...normalizedAdded])] } };
   }));
+  await updateCollectionSkillMetadataBatch(changes);
   if (await commitCollection(`tag ${skills.map((skill) => skill.name).join(', ')}`)) {
     host.setStatus(t('cmd.tagged'), true, 'normal');
   }
@@ -703,8 +707,12 @@ export async function handleDetailAction(
       .sort((left, right) => left.localeCompare(right));
     const tags = await promptTags(existing, metadata.tags, t('cmd.editTags'), metadata.namespace ? [metadata.namespace.name] : []);
     if (tags === undefined) return;
-    metadata.tags = metadata.namespace ? [...new Set([...tags, metadata.namespace.name])] : tags;
-    await writeMetadata(metadata);
+    const normalized = tags.map(normalizeNewSkillTagName);
+    const nextTags = metadata.namespace ? [...new Set([...normalized, metadata.namespace.name])] : normalized;
+    const before = metadata;
+    const after = { ...metadata, tags: nextTags };
+    await updateCollectionSkillMetadata(before, after);
+    metadata.tags = after.tags;
     await commitCollection(`tag ${skill.name}`);
     return;
   }

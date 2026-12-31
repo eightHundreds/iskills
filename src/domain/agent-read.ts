@@ -13,7 +13,10 @@ import {
   agentIds,
   collectionPaths,
   exists,
+  findCollectionSkillPath,
   isAgentPresent,
+  listCollectionSkillDirEntries,
+  listFlatLegacySkillNames,
   readMetadata,
   readSkill,
   readState,
@@ -74,13 +77,32 @@ export async function readSkills(): Promise<{
   const { skills, metadata } = collectionPaths();
   const items: CollectedSkill[] = [];
   const issues: ReadIssue[] = [];
-  const entries = await exists(skills) ? await readdir(skills, { withFileTypes: true }) : [];
+  const seenNames = new Map<string, string>();
+  const dirNames = new Set<string>();
+  const flatNames = await listFlatLegacySkillNames();
+  for (const name of flatNames) {
+    issues.push({
+      path: join(skills, name),
+      error: {
+        code: 'execution.readFailed',
+        message: 'Unmigrated flat skill layout; run iskills collection migrate.',
+        details: { cause: 'flat-layout', name },
+        retry: 'after-fix',
+      },
+    });
+  }
+  const entries = await listCollectionSkillDirEntries();
   for (const entry of entries) {
-    if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
-    const path = join(skills, entry.name);
+    dirNames.add(entry.name);
+    const path = entry.path;
     try {
       const skill = await readSkill(path);
       if (skill.name !== entry.name) throw new Error('name mismatch');
+      const existingPath = seenNames.get(skill.name);
+      if (existingPath) {
+        throw new Error(`duplicate skill in collection: ${existingPath}`);
+      }
+      seenNames.set(skill.name, path);
       const meta = await readMetadata(skill.name);
       if (
         meta.name !== skill.name ||
@@ -105,11 +127,12 @@ export async function readSkills(): Promise<{
     }
   }
   // Orphaned metadata is a query issue, never silently adopted or removed.
+  const knownNames = new Set([...seenNames.keys(), ...dirNames, ...flatNames]);
   if (await exists(metadata)) {
     for (const name of await readdir(metadata)) {
       if (
         name.endsWith('.json') &&
-        !(await exists(join(skills, name.slice(0, -5))))
+        !knownNames.has(name.slice(0, -5))
       ) {
         issues.push({
           path: join(metadata, name),
@@ -380,12 +403,13 @@ export async function readSkillLocations(
           const skill = await readSkill(location);
           name = skill.name;
           const actual = await realpath(location);
+          const collectedPath = linked
+            ? await findCollectionSkillPath(skill.name).catch(() => undefined)
+            : undefined;
           if (
             linked &&
-            actual ===
-              (await realpath(join(collectionPaths().skills, skill.name)).catch(
-                () => '',
-              ))
+            collectedPath &&
+            actual === (await realpath(collectedPath).catch(() => ''))
           ) {
             kind = 'collection-reference';
             collectionName = skill.name;
@@ -511,6 +535,7 @@ export async function readStatus(
       git,
       conflicts: state.conflicts,
       missingMetadata: await listCollectionSkillsMissingMetadata(),
+      flatSkills: await listFlatLegacySkillNames(),
     },
     issues,
   );

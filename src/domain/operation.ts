@@ -48,6 +48,7 @@ export function operationError(error: unknown, stage = 'read'): OperationError {
       'domain.unsafeSkillName',
       'domain.unsafeSourcePath',
       'domain.invalidTagName',
+      'domain.tagDirCaseConflict',
       'cmd.invalidGitSource',
     ].includes(cause.code)
   ) {

@@ -202,7 +202,10 @@ export function computeBrowseCapabilities(
     focus: focus as FooterBrowseCapabilities['focus'],
     canDelete,
     enterAction,
-    canTag: tab === 'collection' && selectedCollection.length > 0 && focus === 'list',
+    canTag:
+      tab === 'collection' &&
+      focus === 'list' &&
+      (selectedCollection.length > 0 || Boolean(currentSkill)),
     canRenameTag,
     canImport:
       focus === 'list' &&

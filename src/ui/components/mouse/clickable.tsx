@@ -27,8 +27,8 @@ export function Clickable({
   const panel = usePanelColors();
   const [hovered, setHovered] = useState(false);
 
-  const active = !disabled && (registry?.isTopSurface(surface) ?? true);
-  const showHover = hover && active && hovered;
+  const isActive = (): boolean => !disabled && (registry?.isTopSurface(surface) ?? true);
+  const showHover = hover && isActive() && hovered;
 
   if (disabled) {
     return <box flexDirection="row">{children}</box>;
@@ -41,11 +41,11 @@ export function Clickable({
     <box flexDirection="row"
       {...hoverBg}
       onMouseOver={() => {
-        if (active) setHovered(true);
+        if (isActive()) setHovered(true);
       }}
       onMouseOut={() => setHovered(false)}
       onMouseDown={() => {
-        if (!active) return;
+        if (!isActive()) return;
         onClick();
       }}
     >

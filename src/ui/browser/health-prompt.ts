@@ -7,12 +7,13 @@ import {
   listSourceConflictUnmergedFiles,
   type CollectionHealthIssue,
 } from '../../domain/collection-health.js';
-import { collectionPaths } from '../../domain/core.js';
+import { collectionPaths, findCollectionSkillPath } from '../../domain/core.js';
 import { t } from '../../i18n/index.js';
 
 export interface HealthRepairPromptContext {
   collectionRoot: string;
   collectionSkills: string;
+  livePaths?: Record<string, string>;
   unmergedFiles: (workspace: string) => string[];
 }
 
@@ -28,10 +29,11 @@ function formatIssue(
 ): string[] {
   switch (issue.kind) {
     case 'source-conflict': {
+      const livePath = ctx.livePaths?.[issue.skill] ?? join(ctx.collectionSkills, issue.skill);
       const lines = [
         t('health.repairSourceTitle', { skill: issue.skill }),
         t('health.repairSourceWorkspace', { path: issue.path }),
-        t('health.repairSourceLive', { path: join(ctx.collectionSkills, issue.skill) }),
+        t('health.repairSourceLive', { path: livePath }),
         t('health.repairSourceShape'),
       ];
       if (issue.sourceUrl) {
@@ -85,11 +87,18 @@ export function formatHealthRepairPrompt(
   return sections.join('\n');
 }
 
-export function buildHealthRepairPrompt(issues: CollectionHealthIssue[]): string {
+export async function buildHealthRepairPrompt(issues: CollectionHealthIssue[]): Promise<string> {
   const paths = collectionPaths();
+  const livePaths: Record<string, string> = {};
+  for (const issue of issues) {
+    if (issue.kind !== 'source-conflict') continue;
+    const found = await findCollectionSkillPath(issue.skill).catch(() => undefined);
+    if (found) livePaths[issue.skill] = found;
+  }
   return formatHealthRepairPrompt(issues, {
     collectionRoot: paths.root,
     collectionSkills: paths.skills,
+    livePaths,
     unmergedFiles: listSourceConflictUnmergedFiles,
   });
 }

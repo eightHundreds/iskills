@@ -25,6 +25,7 @@ function commandHelp(): Record<string, () => string> {
     import: () => t('help.import', { agents }),
     config: () => t('help.config'),
     mcp: () => t('help.mcp'),
+    plugin: () => t('help.plugin'),
   };
 }
 

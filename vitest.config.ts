@@ -5,7 +5,7 @@ const opentuiRegister = fileURLToPath(
   new URL('./bin/opentui-register.mjs', import.meta.url)
 );
 
-const i18nSetup = ['test/helpers/setup-i18n.ts'];
+const setupFiles = ['test/helpers/setup-i18n.ts', 'test/helpers/setup-cleanup.ts'];
 
 export default defineConfig({
   test: {
@@ -14,7 +14,7 @@ export default defineConfig({
     projects: [
       {
         test: {
-          setupFiles: i18nSetup,
+          setupFiles,
           name: 'parallel',
           include: [
             'test/domain/**/*.test.ts',
@@ -31,7 +31,7 @@ export default defineConfig({
       },
       {
         test: {
-          setupFiles: i18nSetup,
+          setupFiles,
           name: 'git',
           include: ['test/domain/git/git.test.ts'],
           fileParallelism: false,
@@ -42,7 +42,7 @@ export default defineConfig({
       },
       {
         test: {
-          setupFiles: i18nSetup,
+          setupFiles,
           name: 'git-sync',
           include: ['test/domain/git/git-sync.test.ts'],
           fileParallelism: false,
@@ -52,7 +52,7 @@ export default defineConfig({
       },
       {
         test: {
-          setupFiles: i18nSetup,
+          setupFiles,
           name: 'git-write',
           include: ['test/domain/git/git-write.test.ts'],
           fileParallelism: false,
@@ -62,7 +62,7 @@ export default defineConfig({
       },
       {
         test: {
-          setupFiles: i18nSetup,
+          setupFiles,
           name: 'git-async',
           include: ['test/domain/git/git-async.test.ts'],
           fileParallelism: false,
@@ -72,11 +72,12 @@ export default defineConfig({
       },
       {
         test: {
-          setupFiles: i18nSetup,
+          setupFiles,
           name: 'tty',
           // PTY sessions are process/CPU heavy; serialize to avoid CI flakes
           // (OpenTUI paints + multi-session key timing races).
-          include: ['test/tty/tty.test.ts'],
+          include: ['test/tty/**/*.test.ts'],
+          exclude: ['test/tty/fixtures/**'],
           fileParallelism: false,
           maxConcurrency: 1,
           sequence: { groupOrder: 2 },

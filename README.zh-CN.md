@@ -84,6 +84,13 @@ iskills config
 
 # MCP 配置收藏夹 TUI（项目 / 全局 / 收藏夹）
 iskills mcp
+
+# Agent Plugin 收藏夹 TUI（项目 / 全局 / 收藏夹）
+iskills plugin
+
+# 导入并安装标准 Agent Plugin 包
+iskills plugin import --local ./my-plugin
+iskills plugin add my-plugin --agent agents --scope project
 ```
 
 使用 `iskills skill create NAME --private` 或 `iskills skill import ... --private` 创建仅保存在本机的技能；用 `iskills skill edit NAME --private` 或 `--public` 切换已有技能。交互导入确认页也可按 P 切换私有状态。私有技能仍可在本机使用，但不会随收藏夹 Git 同步；切换不会清除已有 Git 历史。
@@ -101,8 +108,10 @@ iskills mcp
 | `iskills import [来源]` | 导入本地路径或 Git URL |
 | `iskills config` | 配置界面偏好（UI 语言、收藏夹远程 Git） |
 | `iskills mcp` | MCP 配置收藏夹 TUI — 项目 / 全局 / 收藏夹 |
+| `iskills plugin` | Agent Plugin 收藏夹 TUI — 项目 / 全局 / 收藏夹 |
 | `iskills skill <动作>` | 发现、导入、新建、安装、更新与维护技能；JSON |
 | `iskills mcp <动作>` | 收藏、写入、更新、开关及维护 MCP 与密钥；JSON |
+| `iskills plugin <动作>` | 收藏与安装标准 Agent Plugin；JSON |
 | `iskills collection <动作>` | Git 初始化、查看/修改 origin、显式同步；JSON |
 | `iskills config get\|set` | 读取/修改语言与密钥跟踪偏好；JSON |
 | `iskills agents` / `iskills status` | 查看支持能力与收藏夹状态；JSON |
@@ -114,16 +123,18 @@ iskills mcp
 - **写命令：** `--dry-run` 查看计划；`--replace` 授权替换，`--yes` 授权删除，两者互不蕴含
 - **`search`：** `--replace`
 - **`mcp create`：** `--input <UTF-8文件|->`；**`mcp add`：** 显式 `--agent <id> --scope project|global`
+- **`plugin import`：** `--git` 或 `--local`，可选 `--path`（仅 Git）、`--tag`、`--replace`；**`plugin add`：** 显式 `--agent <id> --scope project|global`
 
 Agent 命令始终输出一个 JSON 文档，错误同样走 JSON。退出码：`0` 完成/无需变更、`2` 参数或授权、`3` 预检冲突、`1` 执行失败、`130` 中断。分别检查逐项状态与 warnings：业务成功后，本地 Git 提交仍可能失败。查询不初始化或修复收藏夹；Agent 写入不启动后台远端同步，需显式运行 `iskills collection sync`。调用示例见[随包 Agent 指南](./AGENT-CLI.md)。
 
-`--agent` 可选：`agents`、`codex`、`claude`、`cursor`、`opencode`、`pi`、`zcode`、`trae`、`qoder`、`grok`。
+`--agent` 可选：`agents`、`codex`、`claude`、`cursor`、`opencode`、`pi`、`zcode`、`trae`、`qoder`、`grok`。Agent Plugin 仅支持 Agent Plugins 1.0 宿主：`agents`、`codex`、`cursor`。
 
 ## 收藏夹布局
 
 | 项 | 位置 |
 | --- | --- |
 | 收藏根目录 | `$XDG_CONFIG_HOME/iskills`；未设置时为 `~/.config/iskills` |
+| Plugin 包 | `plugins/<名称>`；metadata 在 `metadata/plugins/<名称>.json` |
 | Git | 可选。写入保留本地提交；交互流程可后台同步，Agent 命令只显式同步 |
 | 来源冲突 | 收藏夹下 `.local/conflicts` — 用编辑器 + Git 手动解决，或在告警里「复制给 Agent」交给其他 Agent |
 

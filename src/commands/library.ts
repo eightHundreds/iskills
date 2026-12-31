@@ -13,6 +13,7 @@ import {
   startBackgroundSync,
   discoverSkills,
   exists,
+  findCollectionSkillPath,
   isExactSymlink,
   isGitSource,
   listCollection,
@@ -259,8 +260,8 @@ export async function importRemoteSkillToCollection(
       return { name: `${existingNamespace}-${skill.name}`, status: result.commitFailed ? 'commit-failed' : result.count ? 'imported' : 'unchanged' };
     }
     const incoming = await gitSkillMetadata(skill, gitContext);
-    const target = join(collectionPaths().skills, skill.name);
-    const replacing = await pathPresent(target);
+    const existingTarget = await findCollectionSkillPath(skill.name);
+    const replacing = Boolean(existingTarget);
     if (replacing) {
       const current = await readMetadata(skill.name);
       const match = await classifyCollectionMatch(current, incoming);
@@ -298,10 +299,7 @@ export async function importRemoteSkillToCollection(
 
 function skillOutsideCollection(skill: Skill): boolean {
   const paths = collectionPaths();
-  return (
-    skill.path !== join(paths.skills, skill.name) &&
-    !skill.path.startsWith(`${paths.root}${sep}`)
-  );
+  return !skill.path.startsWith(`${paths.root}${sep}`);
 }
 
 async function loadGitImportSkills(gitContext: GitImportContext): Promise<Skill[]> {
@@ -331,11 +329,10 @@ async function classifyImportReplacements(
   skills: Skill[],
   gitContext?: GitImportContext
 ): Promise<{ sameSource: string[]; candidates: ImportReplaceCandidate[] }> {
-  const paths = collectionPaths();
   const sameSource: string[] = [];
   const candidates: ImportReplaceCandidate[] = [];
   for (const skill of skills) {
-    if (!(await pathPresent(join(paths.skills, skill.name)))) continue;
+    if (!(await findCollectionSkillPath(skill.name))) continue;
     const current = await readMetadata(skill.name);
     const incoming: SkillMetadata = gitContext
       ? await gitSkillMetadata(skill, gitContext, skill.tags ?? [])

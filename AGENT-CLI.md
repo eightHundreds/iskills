@@ -1,6 +1,6 @@
 # Agent CLI
 
-Run `iskills help` for the command tree and `iskills help <command path>` for that command's purpose, positional arguments, options, output format, and exit codes (for example, `iskills help skill import`). Agent commands run under Node, never prompt, and return one JSON document. Human entries are `iskills`, `iskills mcp`, `iskills config`, `iskills search` and `iskills import`.
+Run `iskills help` for the command tree and `iskills help <command path>` for that command's purpose, positional arguments, options, output format, and exit codes (for example, `iskills help skill import`). Agent commands run under Node, never prompt, and return one JSON document. Human entries are `iskills`, `iskills mcp`, `iskills plugin`, `iskills config`, `iskills search` and `iskills import`.
 
 ## Skills
 
@@ -48,6 +48,27 @@ iskills mcp secret status docs
 Pass selectors unchanged. They include project, Agent, scope, ownership, source file and native key. Borrowed entries cannot be updated or uninstalled. Secret values only enter via stdin/files; JSON output reports keys and configured state. `mcp import --input` accepts native JSON snippets, while `mcp create --input` uses the strict creation shape above. Same-source import fills missing secrets without overwriting existing values. Replacing an endpoint clears old credentials.
 
 Other actions: `list`, `show`, `import`, `edit`, `rename`, `tag rename`, `enable`, `disable`, `uninstall`, `remove`, `probe`, `secret set|unset|status`.
+
+## Agent Plugins
+
+Agent Plugins are standard Agent Plugins 1.0 packages: a root `plugin.json` with the agent-plugins.org schema, optional `skills/<name>/SKILL.md`, and optional `mcp.json`.
+
+```sh
+iskills plugin import --local ./my-plugin
+iskills plugin import --git owner/repository --path plugins/my-plugin --dry-run
+iskills plugin list --query review
+iskills plugin show my-plugin
+iskills plugin add my-plugin --agent agents --scope project
+iskills plugin locations --scope project
+iskills plugin update my-plugin
+iskills plugin edit my-plugin --add-tag review --note "Team plugin"
+iskills plugin uninstall '<selector-from-locations>' --yes
+iskills plugin remove my-plugin --yes
+```
+
+Plugin commands support the Agent Plugins 1.0 hosts `agents`, `codex`, and `cursor`; every other Agent is rejected with `usage.unsupportedCapability`. `plugin add` requires explicit `--agent` and `--scope`. Existing different content is a conflict until `--replace`. `plugin uninstall` removes only the selected Agent location; `plugin remove` removes only the collection entry and leaves installed locations. Pass opaque selectors from `plugin locations` unchanged.
+
+The collection always stores the standard package. Native manifests, MCP files, registries, and enable lists are generated at install time for each Agent. Invalid MCP entries inside an otherwise valid package are skipped with warnings; an invalid manifest fails the import. Codex and the standard `agents` target share `~/.agents/plugins/<name>`; uninstalling the shared copy is refused while Codex still registers it.
 
 ## Results and retries
 

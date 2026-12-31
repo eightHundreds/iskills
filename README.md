@@ -84,6 +84,13 @@ iskills config
 
 # MCP collection TUI (project / global / collection)
 iskills mcp
+
+# Agent Plugin TUI (project / global / collection)
+iskills plugin
+
+# Import and install a standard Agent Plugin package
+iskills plugin import --local ./my-plugin
+iskills plugin add my-plugin --agent agents --scope project
 ```
 
 Use `iskills skill create NAME --private` or `iskills skill import ... --private` for local-only skills. Switch an existing skill with `iskills skill edit NAME --private` or `--public`. The interactive import review also offers a private toggle (P). Private skills remain usable locally but are excluded from collection Git sync; earlier Git history is not erased.
@@ -101,8 +108,10 @@ In the main TUI, day-to-day work (browse, delete, update, notes, tags, sync) liv
 | `iskills import [source]` | Import a local path or Git URL |
 | `iskills config` | Configure UI preferences (language, collection Git remote) |
 | `iskills mcp` | MCP collection TUI — project / global / collection |
+| `iskills plugin` | Agent Plugin collection TUI — project / global / collection |
 | `iskills skill <action>` | Discover, import, create, install, update and maintain skills; JSON |
 | `iskills mcp <action>` | Collect, write, update, enable/disable and maintain MCP entries and secrets; JSON |
+| `iskills plugin <action>` | Collect and install standard Agent Plugins; JSON |
 | `iskills collection <action>` | Initialize Git, inspect/change origin, explicitly sync; JSON |
 | `iskills config get\|set` | Read/change locale and secret tracking preferences; JSON |
 | `iskills agents` / `iskills status` | Inspect supported targets and collection health; JSON |
@@ -114,16 +123,18 @@ Common flags (see `iskills help <command>` for the full set):
 - **Writes:** `--dry-run` plans without changing persistent state; `--replace` authorizes replacement and `--yes` authorizes deletion
 - **`search`:** `--replace`
 - **`mcp create`:** `--input <UTF-8-file|->`; **`mcp add`:** explicit `--agent <id> --scope project|global`
+- **`plugin import`:** `--git` or `--local`, optional `--path` (Git), `--tag`, `--replace`; **`plugin add`:** explicit `--agent <id> --scope project|global`
 
 Agent commands always emit one JSON document, including errors. Exit codes: `0` completed/unchanged, `2` usage or authorization, `3` preflight conflict, `1` execution failure, `130` interrupted. Check item statuses and `warnings` separately: a local Git commit can fail after the business write succeeds. Read commands never initialize or repair the collection. Agent writes do not start background remote sync; use `iskills collection sync` explicitly. See [the shipped agent guide](./AGENT-CLI.md) for examples.
 
-Supported `--agent` values: `agents`, `codex`, `claude`, `cursor`, `opencode`, `pi`, `zcode`, `trae`, `qoder`, `grok`.
+Supported `--agent` values: `agents`, `codex`, `claude`, `cursor`, `opencode`, `pi`, `zcode`, `trae`, `qoder`, `grok`. Agent Plugins are limited to Agent Plugins 1.0 hosts: `agents`, `codex`, `cursor`.
 
 ## Collection layout
 
 | Item | Location |
 | --- | --- |
 | Collection root | `$XDG_CONFIG_HOME/iskills`, or `~/.config/iskills` if unset |
+| Plugin packages | `plugins/<name>`; metadata in `metadata/plugins/<name>.json` |
 | Git | Optional. Writes commit locally; interactive flows may sync in the background, agent commands sync only explicitly |
 | Source conflicts | `.local/conflicts` under the collection — resolve with an editor + Git, or copy a handoff from Alerts via **Copy for Agent** |
 

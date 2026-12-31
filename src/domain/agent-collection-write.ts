@@ -22,6 +22,7 @@ import {
 import { optionalGit } from './agent-read.js';
 import { runGit } from './process.js';
 import { initCollectionGit, syncCollection, type CollectionSyncProgress } from './git.js';
+import { migrateFlatSkillsToTagDirs } from './collection-write.js';
 
 export async function executeCollectionWrite(
   command: string,
@@ -86,6 +87,72 @@ export async function executeCollectionWrite(
       command,
       signal,
     );
+  }
+  if (command === 'collection.migrate') {
+    if (names.length)
+      throw new OperationFailure(
+        'usage.invalidArguments',
+        'Migrate accepts no positional arguments.',
+      );
+    const plan = await migrateFlatSkillsToTagDirs({ dryRun: true });
+    if (dryRun) {
+      return {
+        result: {
+          items: plan.moved.map((entry) => ({
+            name: entry.name,
+            bucket: entry.bucket,
+            from: entry.from,
+            to: entry.to,
+            action: 'migrate',
+            status: 'planned',
+          })),
+          repointedLinks: plan.repointedLinks,
+          git: { status: 'not-needed' },
+          plannedGit: plan.moved.length ? ['commit'] : [],
+        },
+      };
+    }
+    if (!plan.moved.length) {
+      return {
+        result: {
+          items: [],
+          repointedLinks: [],
+          git: { status: 'not-needed' },
+        },
+      };
+    }
+    const migrated = await migrateFlatSkillsToTagDirs({ dryRun: false });
+    const gitStatus = migrated.committed
+      ? (await exists(join(root, '.git'))
+          ? { status: 'committed' as const, commit: await optionalGit(root, ['rev-parse', 'HEAD'], signal) }
+          : { status: 'no-repo' as const })
+      : { status: 'failed' as const };
+    return {
+      result: {
+        items: migrated.moved.map((entry) => ({
+          name: entry.name,
+          bucket: entry.bucket,
+          from: entry.from,
+          to: entry.to,
+          action: 'migrate',
+          status: 'committed',
+        })),
+        repointedLinks: migrated.repointedLinks,
+        git: gitStatus,
+      },
+      ...(!migrated.committed
+        ? {
+            warnings: [
+              {
+                code: 'git.commitFailed',
+                message: 'Skills were migrated, but the collection change could not be committed.',
+                details: { businessCommitted: true, stage: 'commit' },
+                retry: 'after-fix' as const,
+              },
+            ],
+          }
+        : {}),
+    };
   }
   if (command === 'collection.sync') {
     if (names.length)

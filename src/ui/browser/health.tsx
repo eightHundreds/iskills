@@ -97,7 +97,7 @@ export async function presentHealthAlerts(
         alerts={alerts}
         onCopy={() => {
           void (async () => {
-            const text = buildHealthRepairPrompt(alerts.map((alert) => alert.issue));
+            const text = await buildHealthRepairPrompt(alerts.map((alert) => alert.issue));
             await copyHealthRepairPrompt(text, store);
             close(undefined);
           })();

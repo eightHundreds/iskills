@@ -35,6 +35,17 @@ import { executeSkillWrite } from '../../domain/agent-skill-write.js';
 import { readRepositoryNamespaceRules } from '../../domain/skill-namespace.js';
 import { executeMcpWrite } from '../../domain/agent-mcp-write.js';
 import { executeCollectionWrite } from '../../domain/agent-collection-write.js';
+import { executePluginWrite } from '../../domain/plugin/agent-write.js';
+import {
+  readPlugins,
+  readPluginLocationsForScope,
+  showPlugin,
+} from '../../domain/plugin/read.js';
+import {
+  isPluginAgentId,
+  pluginAgentIds,
+  scanContext,
+} from '../../domain/plugin/agents.js';
 import { probeCollectedHttp } from '../../domain/mcp/write.js';
 import { withProcessSignal } from '../../domain/process.js';
 
@@ -51,6 +62,9 @@ const READ_OPTIONS: Record<string, Record<string, OptionKind>> = {
   'mcp.show': {},
   'mcp.locations': { agent: 'multiple', scope: 'string' },
   'mcp.secret.status': {},
+  'plugin.list': { query: 'string', tag: 'multiple' },
+  'plugin.show': {},
+  'plugin.locations': { agent: 'multiple', scope: 'string' },
   'collection.remote.get': {},
   'config.get': {},
 };
@@ -115,6 +129,19 @@ const WRITE_OPTIONS: Record<string, Record<string, OptionKind>> = {
     description: 'string',
   },
   'mcp.tag.rename': {},
+  'plugin.import': {
+    git: 'string',
+    local: 'string',
+    path: 'string',
+    tag: 'multiple',
+    replace: 'boolean',
+  },
+  'plugin.add': { agent: 'multiple', scope: 'string', replace: 'boolean' },
+  'plugin.update': { all: 'boolean' },
+  'plugin.uninstall': { yes: 'boolean' },
+  'plugin.remove': { yes: 'boolean' },
+  'plugin.edit': { ...META_OPTIONS },
+  'plugin.tag.rename': {},
   'mcp.secret.set': {
     env: 'string',
     header: 'string',
@@ -129,6 +156,7 @@ const WRITE_OPTIONS: Record<string, Record<string, OptionKind>> = {
     yes: 'boolean',
   },
   'collection.init': { remote: 'string', replace: 'boolean' },
+  'collection.migrate': {},
   'collection.sync': {},
   'collection.remote.set': { replace: 'boolean' },
   'collection.remote.clear': { yes: 'boolean' },
@@ -146,7 +174,7 @@ const COMMAND_OPTIONS: Record<string, Record<string, OptionKind>> = {
 };
 
 function commandPath(argv: string[]): { command: string; rest: string[] } {
-  const depth = ['skill', 'mcp', 'collection', 'config'].includes(argv[0] ?? '')
+  const depth = ['skill', 'mcp', 'plugin', 'collection', 'config'].includes(argv[0] ?? '')
     ? ['tag', 'source', 'secret', 'remote', 'namespace'].includes(argv[1] ?? '')
       ? 3
       : 2
@@ -185,6 +213,49 @@ async function executeRead(
   if (command === 'agents' || command === 'status') {
     requirePositionals(args, 0);
     return command === 'agents' ? readAgents(project) : readStatus(signal);
+  }
+  if (command === 'plugin.list') {
+    requirePositionals(args, 0);
+    const { items, issues } = await readPlugins(scanContext(undefined, project));
+    const query = stringOption(args, 'query')?.toLowerCase();
+    const tags = listOption(args, 'tag');
+    const filtered = items.filter(
+      (item) =>
+        (!query ||
+          `${String(item.name)} ${String(item.description)}`
+            .toLowerCase()
+            .includes(query)) &&
+        tags.every((tag) => (item.tags as string[]).includes(tag)),
+    );
+    return readResult({ items: filtered }, issues);
+  }
+  if (command === 'plugin.show') {
+    const [name] = requirePositionals(args, 1);
+    return {
+      result: { item: await showPlugin(name!, scanContext(undefined, project)) },
+    };
+  }
+  if (command === 'plugin.locations') {
+    requirePositionals(args, 0);
+    const agents = listOption(args, 'agent');
+    for (const agent of agents)
+      if (!isPluginAgentId(agent))
+        throw new OperationFailure(
+          'usage.unsupportedCapability',
+          'The Agent does not support Agent Plugins.',
+          { agent, supported: pluginAgentIds() },
+          2,
+        );
+    const selectedScopes = scopes(args);
+    const ctx = scanContext(undefined, project);
+    const items = (
+      await Promise.all(
+        selectedScopes.map((scope) =>
+          readPluginLocationsForScope(scope, ctx, agents),
+        ),
+      )
+    ).flat();
+    return readResult({ items });
   }
   if (command === 'config.get') {
     const [key] = requirePositionals(args, 0, 1);
@@ -317,7 +388,7 @@ async function executeRead(
           ...(args.options.body
             ? {
                 body: await readFile(
-                  join(collectionPaths().skills, name!, 'SKILL.md'),
+                  join((item as { path: string }).path, 'SKILL.md'),
                   'utf8',
                 ),
               }
@@ -429,6 +500,27 @@ Run \`iskills help mcp <action>\` for detailed arguments, options, and JSON exam
 `);
           return;
         }
+        if (namespace === 'plugin') {
+          process.stdout.write(`iskills plugin <action> [arguments] [options]
+
+Non-interactive Agent Plugin actions. Returns one JSON document.
+
+Actions:
+  list                 List collected Agent Plugins (--query, --tag)
+  show <name>          Show a collected plugin, components, and install locations
+  locations            List installed plugin locations and opaque selectors
+  import               Import a standard Agent Plugin (--git, --local, --path)
+  add <name...>        Install collected plugins to agents (--agent, --scope)
+  update <name...>     Update collected plugins from their source (--all)
+  uninstall <selector> Remove a plugin from an agent (--yes)
+  remove <name...>     Remove a plugin from the collection (--yes)
+  edit <name>          Update tags and note (--tags, --add-tag, --remove-tag, --note)
+  tag rename <old> <new> Rename a plugin tag throughout the collection
+
+Run \`iskills help plugin <action>\` for detailed arguments, options, and JSON examples.
+`);
+          return;
+        }
         if (namespace === 'collection') {
           process.stdout.write(`iskills collection <action> [arguments] [options]
 
@@ -459,7 +551,7 @@ Run \`iskills help config <action>\` for details.
           return;
         }
         if (invocation.length === 0) {
-          process.stdout.write('iskills Agent CLI\n\nCommands: agents, status, skill <action>, mcp <action>, collection <action>, config get|set\n\nRun `iskills help <command path>` for a command description, arguments, options, output format, and exit codes.\nAgent commands never prompt and emit one JSON document. Use --dry-run to inspect writes before applying them.\n');
+          process.stdout.write('iskills Agent CLI\n\nCommands: agents, status, skill <action>, mcp <action>, plugin <action>, collection <action>, config get|set\n\nRun `iskills help <command path>` for a command description, arguments, options, output format, and exit codes.\nAgent commands never prompt and emit one JSON document. Use --dry-run to inspect writes before applying them.\n');
           return;
         }
       }
@@ -502,6 +594,14 @@ Run \`iskills help config <action>\` for details.
         'mcp.secret.set': '<name>',
         'mcp.secret.unset': '<name>',
         'mcp.secret.status': '<name>',
+        'plugin.show': '<name>',
+        'plugin.import': '',
+        'plugin.add': '<name...>',
+        'plugin.update': '[name...]',
+        'plugin.uninstall': '<selector...>',
+        'plugin.remove': '<name...>',
+        'plugin.edit': '<name>',
+        'plugin.tag.rename': '<from> <to>',
         'collection.remote.set': '<source>',
         'config.get': '[key]',
         'config.set': '<key> <value>',
@@ -512,7 +612,7 @@ Run \`iskills help config <action>\` for details.
   query: 'Substring filter matched against name and description (case-insensitive).',
   tag: 'Filter by tag (all specified tags must match) or assign tags on import.',
   body: 'Include full SKILL.md file content in the returned item object.',
-  agent: 'Target Agent identifier(s) (e.g. claude, codex, cursor, opencode, trae, windsurf, pi).',
+  agent: 'Target Agent identifier(s). Plugin commands support the Agent Plugins 1.0 hosts agents, codex, and cursor.',
   scope: 'Target configuration scope: "project" or "global".',
   root: 'Custom destination skill root directory for locations query.',
   git: 'Git repository specifier (owner/repo, https://... or git@...).',
@@ -632,6 +732,38 @@ const COMMAND_EXAMPLES: Record<string, string[]> = {
   'mcp.probe': [
     'iskills mcp probe github-mcp',
   ],
+  'plugin.list': [
+    'iskills plugin list',
+    'iskills plugin list --query review',
+  ],
+  'plugin.show': [
+    'iskills plugin show my-plugin',
+  ],
+  'plugin.import': [
+    'iskills plugin import --local ./my-plugin --dry-run',
+    'iskills plugin import --git owner/plugin-repo --path plugins/my-plugin',
+  ],
+  'plugin.add': [
+    'iskills plugin add my-plugin --agent agents --scope project',
+    'iskills plugin add my-plugin --agent codex --scope global --replace',
+  ],
+  'plugin.locations': [
+    'iskills plugin locations',
+    'iskills plugin locations --agent cursor --scope global',
+  ],
+  'plugin.update': [
+    'iskills plugin update my-plugin',
+    'iskills plugin update --all --dry-run',
+  ],
+  'plugin.uninstall': [
+    'iskills plugin uninstall "<selector>" --yes',
+  ],
+  'plugin.remove': [
+    'iskills plugin remove my-plugin --yes',
+  ],
+  'plugin.edit': [
+    'iskills plugin edit my-plugin --add-tag featured --note "Team plugin"',
+  ],
   'mcp.enable': [
     'iskills mcp enable "<selector>"',
   ],
@@ -648,6 +780,10 @@ const COMMAND_EXAMPLES: Record<string, string[]> = {
     'iskills collection init',
     'iskills collection init --remote git@github.com:user/skills-collection.git',
   ],
+  'collection.migrate': [
+    'iskills collection migrate --dry-run',
+    'iskills collection migrate',
+  ],
   'collection.sync': [
     'iskills collection sync --dry-run',
     'iskills collection sync',
@@ -663,11 +799,15 @@ const COMMAND_EXAMPLES: Record<string, string[]> = {
 };
 
 const SHAPES: Record<string, string> = {
+  'plugin.import': `Agent Plugin Package Requirements:
+The package root must contain plugin.json with the Agent Plugins 1.0 $schema.
+Optional components are skills/<name>/SKILL.md and mcp.json.
+Other files are copied as package data but are not managed by iskills.`,
   'skill.import': `Skill Directory Requirements:
 A valid Skill is a standalone directory containing a top-level SKILL.md file.
 Subdirectories and files are permitted, but symlinks that escape the skill tree root are rejected.`,
   'skill.create': `Created Skill Structure:
-<collection-root>/skills/<name>/
+<collection-root>/skills/_untagged/<name>/
   └── SKILL.md  (minimal markdown template containing skill name and description)`,
   'mcp.create': `Expected --input JSON shape:
 {
@@ -735,7 +875,18 @@ const DESCRIPTIONS: Record<string, string> = {
   'mcp.secret.set': 'Set one MCP secret from stdin or a file; the secret value is never accepted as an argv string.',
   'mcp.secret.unset': 'Delete a secret value. Requires --yes.',
   'mcp.secret.status': 'List declared/configured secret keys without returning their values.',
+  'plugin.list': 'List collected Agent Plugins with components and install locations.',
+  'plugin.show': 'Show one collected Agent Plugin, its manifest, components, and locations.',
+  'plugin.locations': 'List installed Agent Plugin locations and opaque selectors. Pass selectors back unchanged.',
+  'plugin.import': 'Validate and collect a standard Agent Plugin package from a local directory or Git source.',
+  'plugin.add': 'Install collected Agent Plugins to explicitly selected Agent and scope targets.',
+  'plugin.update': 'Update collected Agent Plugins from their recorded source and refresh installs.',
+  'plugin.uninstall': 'Remove a plugin from one Agent target while preserving the collected package. Requires --yes.',
+  'plugin.remove': 'Remove collected Agent Plugin packages without changing installed copies. Requires --yes.',
+  'plugin.edit': 'Update tags and/or private note for a collected Agent Plugin.',
+  'plugin.tag.rename': 'Rename an Agent Plugin tag throughout the collection.',
   'collection.init': 'Initialize collection Git and optionally configure its remote.',
+  'collection.migrate': 'Migrate flat skills under skills/<name>/ into skills/<first-tag|_untagged>/<name>/ and repoint registered symlinks.',
   'collection.sync': 'Explicitly synchronize the collection with its configured remote in the foreground.',
   'collection.remote.get': 'Read the collection Git origin without initializing or changing anything.',
   'collection.remote.set': 'Set the collection Git origin; does not synchronize.',
@@ -815,6 +966,14 @@ const DESCRIPTIONS: Record<string, string> = {
                   options: args.options,
                   signal: controller.signal,
                 })
+              : command.startsWith('plugin.')
+                ? executePluginWrite({
+                    command,
+                    project,
+                    names: args.positional,
+                    options: args.options,
+                    signal: controller.signal,
+                  })
               : executeCollectionWrite(
                   command,
                   args.positional,

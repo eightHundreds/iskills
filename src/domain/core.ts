@@ -11,6 +11,7 @@ import {
   realpath,
   rename,
   rm,
+  rmdir,
   symlink,
   writeFile,
 } from 'node:fs/promises';
@@ -345,6 +346,158 @@ export function assertSkillName(name: string): string {
     throw new DomainError('domain.unsafeSkillName', { name });
   }
   return name;
+}
+
+/** Directory under `skills/` holding skills without tags (language-independent). */
+export const UNTAGGED_SKILL_DIR = '_untagged';
+
+/** Validate a skill tag for safe single-level directory naming under `skills/`. */
+export function assertTagDirName(tag: string): string {
+  if (
+    !tag ||
+    !tag.trim() ||
+    tag === '.' ||
+    tag === '..' ||
+    tag.startsWith('.') ||
+    tag.includes('/') ||
+    tag.includes('\\') ||
+    tag.includes(',') ||
+    /[\u0000-\u001f\u007f]/.test(tag) ||
+    tag.toLowerCase() === UNTAGGED_SKILL_DIR
+  ) {
+    throw new DomainError('domain.invalidTagName', { name: tag });
+  }
+  return tag;
+}
+
+/** Determine the bucket directory under `skills/` from a skill's tags (first tag or `_untagged`). */
+export function skillTagDir(tags?: readonly string[]): string {
+  const first = tags?.[0];
+  return first ? assertTagDirName(first) : UNTAGGED_SKILL_DIR;
+}
+
+/** Canonical collection path for a skill in the tag-directory layout. */
+export function collectionSkillPath(name: string, tags?: readonly string[]): string {
+  return join(collectionPaths().skills, skillTagDir(tags), assertSkillName(name));
+}
+
+/** Collection-root-relative path (`skills/<bucket>/<name>`) for a skill. */
+export function collectionSkillRelativePath(name: string, tags?: readonly string[]): string {
+  return `skills/${skillTagDir(tags)}/${assertSkillName(name)}`;
+}
+
+/** Reject bucket names that differ only by letter case from an existing directory. */
+export async function assertNoTagDirCaseConflict(
+  skillsRoot: string,
+  bucket: string,
+  ignoreNames: readonly string[] = []
+): Promise<void> {
+  if (!(await exists(skillsRoot))) return;
+  const ignored = new Set(ignoreNames);
+  const lower = bucket.toLowerCase();
+  for (const entry of await readdir(skillsRoot, { withFileTypes: true })) {
+    if (ignored.has(entry.name)) continue;
+    if (entry.name !== bucket && entry.name.toLowerCase() === lower) {
+      throw new DomainError('domain.tagDirCaseConflict', { tag: bucket, existing: entry.name });
+    }
+  }
+}
+
+export interface CollectionSkillDirEntry {
+  name: string;
+  bucket: string;
+  path: string;
+}
+
+/** Flat legacy skill directories sitting directly under `skills/<name>/SKILL.md`. */
+export async function listFlatLegacySkillNames(): Promise<string[]> {
+  const root = collectionPaths().skills;
+  if (!(await exists(root))) return [];
+  const names: string[] = [];
+  for (const entry of await readdir(root, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    if (await exists(join(root, entry.name, 'SKILL.md'))) names.push(entry.name);
+  }
+  return names.sort((a, b) => a.localeCompare(b));
+}
+
+/** List all depth-2 skill directory entries under `skills/<bucket>/<name>`. */
+export async function listCollectionSkillDirEntries(): Promise<CollectionSkillDirEntry[]> {
+  const root = collectionPaths().skills;
+  if (!(await exists(root))) return [];
+  const results: CollectionSkillDirEntry[] = [];
+  for (const bucket of await readdir(root, { withFileTypes: true })) {
+    if (!bucket.isDirectory()) continue;
+    const bucketPath = join(root, bucket.name);
+    // Flat legacy skills are migrated explicitly via `collection migrate`.
+    if (await exists(join(bucketPath, 'SKILL.md'))) continue;
+    for (const entry of await readdir(bucketPath, { withFileTypes: true })) {
+      if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
+      results.push({
+        name: entry.name,
+        bucket: bucket.name,
+        path: join(bucketPath, entry.name),
+      });
+    }
+  }
+  return results;
+}
+
+/** Locate all tag-bucket paths containing a skill directory named `name`. */
+export async function findCollectionSkillPaths(name: string): Promise<string[]> {
+  const skillName = assertSkillName(name);
+  const root = collectionPaths().skills;
+  if (!(await exists(root))) return [];
+  const matches: string[] = [];
+  for (const bucket of await readdir(root, { withFileTypes: true })) {
+    if (!bucket.isDirectory()) continue;
+    const bucketPath = join(root, bucket.name);
+    if (await exists(join(bucketPath, 'SKILL.md'))) continue;
+    const candidate = join(bucketPath, skillName);
+    if (await pathPresent(candidate)) matches.push(candidate);
+  }
+  return matches;
+}
+
+/** Locate a single skill's directory under `skills/<bucket>/<name>`. */
+export async function findCollectionSkillPath(name: string): Promise<string | undefined> {
+  const skillName = assertSkillName(name);
+  try {
+    const meta = await readJson<SkillMetadata | null>(metadataPath(skillName), null);
+    if (meta && Array.isArray(meta.tags)) {
+      const preferred = collectionSkillPath(skillName, meta.tags);
+      if (await pathPresent(preferred)) return preferred;
+    }
+  } catch {
+    /* fall through to bucket scan when metadata is invalid or unreadable */
+  }
+  const matches = await findCollectionSkillPaths(skillName);
+  if (matches.length > 1) {
+    throw new DomainError('domain.duplicateSkillInCollection', {
+      name: skillName,
+      paths: matches.join(', '),
+    });
+  }
+  return matches[0];
+}
+
+/** Locate a skill's directory or fail with `domain.notInCollection`. */
+export async function requireCollectionSkillPath(name: string): Promise<string> {
+  const found = await findCollectionSkillPath(name);
+  if (!found) throw new DomainError('domain.notInCollection', { name: assertSkillName(name) });
+  return found;
+}
+
+/** Remove an empty tag bucket directory under `skills/` (best-effort cleanup). */
+export async function removeEmptySkillBucket(bucketDir: string): Promise<void> {
+  const root = resolve(collectionPaths().skills);
+  const target = resolve(bucketDir);
+  if (dirname(target) !== root) return;
+  try {
+    await rmdir(target);
+  } catch {
+    /* ignore ENOENT / ENOTEMPTY / cleanup issues */
+  }
 }
 
 export function assertRelativePath(path: string): string {
@@ -901,13 +1054,11 @@ export async function commitCollectionResult(message: string): Promise<Collectio
 }
 
 export async function listCollection(): Promise<CollectedSkill[]> {
-  const paths = collectionPaths();
-  if (!(await exists(paths.skills))) return [];
-  const entries = await readdir(paths.skills, { withFileTypes: true });
+  const entries = await listCollectionSkillDirEntries();
   const skills: CollectedSkill[] = [];
   for (const entry of entries) {
-    if (!entry.isDirectory() || !(await exists(join(paths.skills, entry.name, 'SKILL.md')))) continue;
-    const skill = await readSkill(join(paths.skills, entry.name));
+    if (!(await exists(join(entry.path, 'SKILL.md')))) continue;
+    const skill = await readSkill(entry.path);
     const metadata = await readMetadata(skill.name);
     skills.push({ ...metadata, path: skill.path, description: skill.description });
   }

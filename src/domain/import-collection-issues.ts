@@ -20,8 +20,12 @@ export async function classifyImportCollectionIssues(
   const blocking: ImportCollectionIssue[] = [];
   const unrelated: ImportCollectionIssue[] = [];
   for (const issue of issues) {
-    const inSkills = dirname(resolve(issue.path)) === resolve(paths.skills);
-    const inMetadata = dirname(resolve(issue.path)) === resolve(paths.metadata) && issue.path.endsWith('.json');
+    const resolvedIssue = resolve(issue.path);
+    const parent = dirname(resolvedIssue);
+    const inFlatSkills = parent === resolve(paths.skills);
+    const inBucketSkills = dirname(parent) === resolve(paths.skills);
+    const inSkills = inFlatSkills || inBucketSkills;
+    const inMetadata = parent === resolve(paths.metadata) && issue.path.endsWith('.json');
     const name = inMetadata ? basename(issue.path, '.json') : basename(issue.path);
     const result: ImportCollectionIssue = { ...issue, reason: 'unverified' };
     if (targets.has(name.toLowerCase())) {

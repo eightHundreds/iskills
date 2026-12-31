@@ -578,7 +578,8 @@ export function browseListColumnLines(
   isActive: boolean,
   listWidth: number,
   viewportHeight: number,
-  selected: Set<string>
+  selected: Set<string>,
+  emptyLabel?: string
 ): {
   lines: string[];
   skillOffset: number;
@@ -588,7 +589,7 @@ export function browseListColumnLines(
   const activeLineIndexes = new Set<number>();
   const selectedLineIndexes = new Set<number>();
   if (items.length === 0) {
-    const lines = [padColumns(t('browser.noMatchingSkills'), listWidth)];
+    const lines = [padColumns(emptyLabel ?? t('browser.noMatchingSkills'), listWidth)];
     while (lines.length < viewportHeight) lines.push('');
     return {
       lines: lines.slice(0, viewportHeight),

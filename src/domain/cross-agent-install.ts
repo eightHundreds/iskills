@@ -4,7 +4,7 @@
  */
 import { lstat, realpath } from 'node:fs/promises';
 import { basename, dirname, join, resolve, sep } from 'node:path';
-import { collectionPaths, pathPresent, readSkill } from './core.js';
+import { collectionPaths, findCollectionSkillPath, pathPresent, readSkill } from './core.js';
 import type { Skill } from './types.js';
 
 /** Sync gate from browser skill flags (list annotation). */
@@ -98,10 +98,10 @@ export async function resolveCrossAgentInstallPlan(
     return null;
   }
 
-  const expectedCollection = join(collectionPaths().skills, skill.name);
+  const expectedCollection = await findCollectionSkillPath(skill.name).catch(() => undefined);
   let expectedCollectionReal: string | undefined;
   try {
-    expectedCollectionReal = await realpath(expectedCollection);
+    expectedCollectionReal = expectedCollection ? await realpath(expectedCollection) : undefined;
   } catch {
     expectedCollectionReal = undefined;
   }

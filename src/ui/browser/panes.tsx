@@ -258,6 +258,7 @@ export function BrowseListPane({
   selected,
   compact = false,
   viewportHeight,
+  emptyLabel,
   onRowClick,
   onCursorDelta,
 }: {
@@ -267,6 +268,7 @@ export function BrowseListPane({
   selected: Set<string>;
   compact?: boolean;
   viewportHeight?: number | undefined;
+  emptyLabel?: string;
   onRowClick?: (index: number) => void;
   onCursorDelta?: (delta: number) => void;
 }): ReactNode {
@@ -328,7 +330,7 @@ export function BrowseListPane({
       {items.length ? (
         visible.map((item, visibleIndex) => renderRow(item, offset + visibleIndex))
       ) : (
-        <Text color={termcnColors.muted}>{t('browser.noMatchingSkills')}</Text>
+        <Text color={termcnColors.muted}>{emptyLabel ?? t('browser.noMatchingSkills')}</Text>
       )}
       {!useCompact && items.length > height && (
         <Text color={termcnColors.muted}>
@@ -627,6 +629,8 @@ export function MasterDetailHome({
   listSelectedLineIndexes,
   detailRows,
   detailLabelWidth,
+  listTitle,
+  emptyPeekHint,
   onTagLineClick,
   onListLineClick,
   onDetailLineClick,
@@ -647,6 +651,8 @@ export function MasterDetailHome({
   listSelectedLineIndexes?: Set<number>;
   detailRows: CollectionDetailRow[];
   detailLabelWidth: number;
+  listTitle?: string;
+  emptyPeekHint?: string;
   onTagLineClick?: (visibleIndex: number) => void;
   onListLineClick?: (visibleIndex: number) => void;
   onDetailLineClick?: (visibleIndex: number) => void;
@@ -679,7 +685,7 @@ export function MasterDetailHome({
       <Text color={termcnColors.border} wrap="truncate-end">
         {masterDetailSeparator(tagWidth, listWidth, peekWidth, 'top', true)}
       </Text>
-      {headerLine(t('common.tags'), t('common.skill'), t('common.detail'))}
+      {headerLine(t('common.tags'), listTitle ?? t('common.skill'), t('common.detail'))}
       {masterDetailBlankRow(tagWidth, listWidth, peekWidth)}
       <MasterDetailBody
         tagLines={tagLines}
@@ -697,7 +703,7 @@ export function MasterDetailHome({
         {...(listSelectedLineIndexes ? { listSelectedLineIndexes } : {})}
         detailRows={detailRows}
         detailLabelWidth={detailLabelWidth}
-        emptyPeekHint={t('browser.selectSkillToView')}
+        emptyPeekHint={emptyPeekHint ?? t('browser.selectSkillToView')}
         {...(onTagLineClick ? { onTagLineClick } : {})}
         {...(onListLineClick ? { onListLineClick } : {})}
         {...(onDetailLineClick ? { onDetailLineClick } : {})}
@@ -729,6 +735,8 @@ export function BrowseHomePane({
   tagActive,
   listActive,
   detailActive,
+  listTitle,
+  emptyPeekHint,
   onTagIndex,
   onListIndex,
   onDetailLine,
@@ -751,6 +759,8 @@ export function BrowseHomePane({
   tagActive: boolean;
   listActive: boolean;
   detailActive: boolean;
+  listTitle?: string;
+  emptyPeekHint?: string;
   onTagIndex: (index: number) => void;
   onListIndex: (index: number) => void;
   onDetailLine: (visibleIndex: number) => void;
@@ -780,6 +790,8 @@ export function BrowseHomePane({
       {...(listSelectedLineIndexes ? { listSelectedLineIndexes } : {})}
       detailRows={detailRows}
       detailLabelWidth={detailLabelWidth()}
+      {...(listTitle ? { listTitle } : {})}
+      {...(emptyPeekHint ? { emptyPeekHint } : {})}
       onTagLineClick={(visibleIndex) => {
         const absolute = tagOffset + visibleIndex;
         if (absolute < 0 || absolute >= tagOptions.length) return;

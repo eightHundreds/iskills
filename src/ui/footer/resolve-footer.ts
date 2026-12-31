@@ -102,8 +102,14 @@ function browseItems(
 
   // List: lead with selection so next-step is obvious on first glance.
   const items: FooterItem[] = [{ key: 'Space', label: t('common.select') }];
-  if (browse.canDelete) items.push({ key: 'd', label: t('common.delete') });
+  if (browse.canDelete) {
+    items.push({
+      key: 'd',
+      label: t(browse.deleteLabel === 'uninstall' ? 'common.uninstall' : 'common.delete'),
+    });
+  }
   if (browse.enterAction === 'add') items.push({ key: 'Enter', label: t('common.add') });
+  else if (browse.enterAction === 'install') items.push({ key: 'Enter', label: t('common.install') });
   else if (browse.enterAction === 'detail' && browse.canFocusDetail) {
     // Wide collection: Enter and → both focus the detail column — one footer item.
     items.push({ key: 'Enter/→', label: t('common.detail') });

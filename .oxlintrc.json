@@ -1,0 +1,30 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "import", "node", "vitest", "oxc"],
+  "jsPlugins": ["./scripts/oxlint-rules/test-discipline.js"],
+  "categories": {
+    "correctness": "warn"
+  },
+  "rules": {
+    "no-control-regex": "off",
+    "vitest/no-focused-tests": "error",
+    "vitest/no-disabled-tests": "warn",
+    "vitest/valid-expect": "error",
+    "vitest/expect-expect": "warn",
+    "vitest/no-identical-title": "warn",
+    "iskills-test/no-fixed-sleep": "error",
+    "iskills-test/no-source-text-assertions": "error",
+    "iskills-test/no-concurrent-pty-tests": "error"
+  },
+  "overrides": [
+    {
+      "files": ["test/helpers/**"],
+      "rules": {
+        "iskills-test/no-fixed-sleep": "off",
+        "vitest/valid-title": "off",
+        "vitest/expect-expect": "off"
+      }
+    }
+  ],
+  "ignorePatterns": ["dist/**", "node_modules/**", "test/fixtures/**", "test/tty/fixtures/**"]
+}

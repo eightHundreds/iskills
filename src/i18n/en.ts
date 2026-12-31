@@ -25,6 +25,9 @@ export const en: { readonly [K in keyof typeof zh]: string } = {
   'common.detail': 'Detail',
   'common.view': 'View',
   'common.collect': 'Collect',
+  'common.install': 'Install',
+  'common.uninstall': 'Uninstall',
+  'common.import': 'Import',
   'common.openSource': 'Opening source',
   'common.more': 'More',
   'common.tags': 'Tags',
@@ -39,6 +42,8 @@ export const en: { readonly [K in keyof typeof zh]: string } = {
   'common.git': 'Git',
   'common.unknown': 'Unknown',
   'common.skill': 'Skill',
+  'common.mcp': 'MCP',
+  'common.plugin': 'Plugin',
   'common.copy': 'Copy',
   'common.symlink': 'Symlink',
   'common.project': 'Project',
@@ -173,6 +178,24 @@ Actions:
 
 Run \`iskills help mcp <action>\` for detailed arguments, options, and JSON examples.
 `,
+  'help.plugin': `Usage:
+  iskills plugin                       (opens interactive TUI browser when TTY is attached)
+  iskills plugin <action> [arguments] [options]  (non-interactive; returns one JSON document)
+
+Actions:
+  list                 List collected Agent Plugins
+  show <name>          Show a collected plugin, components, and install locations
+  locations            List installed plugin locations and opaque selectors
+  import               Import a standard Agent Plugin (--git, --local, --path)
+  add <name...>        Install collected plugins to agents (--agent, --scope)
+  update <name...>     Update collected plugins from their source (--all)
+  uninstall <selector> Remove a plugin from an agent (--yes)
+  remove <name...>     Remove a plugin from the collection (--yes)
+  edit <name>          Update tags and note (--tags, --add-tag, --remove-tag, --note)
+  tag rename <old> <new> Rename a plugin tag throughout the collection
+
+Run \`iskills help plugin <action>\` for detailed arguments, options, and JSON examples.
+`,
   'help.root': `Skill collection
 
 Usage:
@@ -184,10 +207,12 @@ Interactive Human Commands (require a TTY):
   import [source]    Interactive import from local directory or Git
   config             Open configuration TUI
   mcp                Open MCP configuration browser TUI
+  plugin             Open Agent Plugin browser TUI
 
 Non-interactive Agent Commands (pure Node, no TTY required, emits single JSON document):
   skill <action>     Skill discovery, import, install, inspection, and maintenance
   mcp <action>       MCP recipe creation, installation, secrets, and toggle
+  plugin <action>    Standard Agent Plugin collection and installation
   collection <action> Collection Git repository management and explicit sync
   config get|set     Inspect or mutate configuration (locale, mcpSecretsInGit)
   agents             Inspect supported Agents, skill paths, and writable configs
@@ -197,7 +222,7 @@ Options:
   -h, --help         Show help (or: iskills help <command path>)
   -v, --version      Show version
 
-Tip: Run \`iskills help skill\` or \`iskills help mcp\` to list available actions.
+Tip: Run \`iskills help skill\`, \`iskills help mcp\`, or \`iskills help plugin\` to list available actions.
 `,
   'config.localeTitle': 'UI language',
   'config.localeSystem': 'Follow system',
@@ -217,7 +242,10 @@ Tip: Run \`iskills help skill\` or \`iskills help mcp\` to list available action
   'domain.skillExistsInCollection': 'Skill already exists in collection: {name}',
   'domain.gitCommitFailed': 'Warning: collection Git commit failed: {error}',
   'domain.importFailedRollback': 'Import failed: {error}; rollback failed: {rollback}',
-  'domain.invalidTagName': 'A tag name cannot be empty or contain a comma: {name}',
+  'domain.invalidTagName': 'Invalid tag name (empty, comma, path separator, leading dot, control character, or reserved name _untagged): {name}',
+  'domain.tagDirCaseConflict': 'Tag directory "{tag}" conflicts in letter case with existing directory "{existing}".',
+  'domain.duplicateSkillInCollection': 'Skill "{name}" exists in multiple tag directories: {paths}',
+  'domain.migrateFailedRollback': 'Migration failed: {error}; rollback failed: {rollback}',
   'domain.renameTagFailedRollback':
     'Failed to rename tag: {error}; rollback failed: {rollback}',
   'domain.warnConflictCleanup': 'Warning: failed to clean old conflict directory: {error}',
@@ -287,6 +315,50 @@ Tip: Run \`iskills help skill\` or \`iskills help mcp\` to list available action
   'mcp.createNeedsFields': 'Creating an MCP requires a transport and launch details',
   'mcp.ttyRequired': 'The MCP UI needs stdin and stdout TTYs; this terminal cannot.',
   'cli.unknownMcpCommand': 'Unknown mcp subcommand: {command}',
+  'plugin.ttyRequired': 'The Agent Plugin UI needs stdin and stdout TTYs; this terminal cannot.',
+  'cli.unknownPluginCommand': 'Unknown plugin subcommand: {command}',
+  'plugin.title': 'Agent Plugins',
+  'plugin.empty': 'No plugins yet',
+  'plugin.selectToView': 'Select a plugin to view details',
+  'plugin.skills': 'Skills',
+  'plugin.mcps': 'MCP',
+  'plugin.locations': 'Locations',
+  'plugin.installTitle': 'Install plugins',
+  'plugin.pluginLine': 'Plugins: {names}',
+  'plugin.targetsTab': 'Target Agents',
+  'plugin.targetsLine': 'Install to: {value}',
+  'plugin.noWritableAgents': 'No writable Agent plugin directory is available',
+  'plugin.replaceTargetConfirm': 'Replace the existing plugin {name} in {agent}?',
+  'plugin.installResult': 'Installed: {committed} new, {unchanged} unchanged',
+  'plugin.updateResult': 'Updated: {updated} changed, {unchanged} unchanged',
+  'plugin.deleteCollectionConfirm': 'Remove {name} from the collection? Installed locations stay.',
+  'plugin.removeResult': 'Removed {count} plugin(s) from the collection',
+  'plugin.uninstallConfirm': 'Uninstall plugin {name} from {agent} ({scope})?',
+  'plugin.uninstallResult': 'Uninstalled {count} plugin location(s)',
+  'plugin.importTitle': 'Import an Agent Plugin',
+  'plugin.importLocal': 'Import from local directory',
+  'plugin.importGit': 'Import from Git repository',
+  'plugin.localPrompt': 'Plugin directory',
+  'plugin.gitPrompt': 'Git source (owner/repo or URL)',
+  'plugin.gitPathPrompt': 'Plugin path in the repository',
+  'plugin.importing': 'Importing plugin…',
+  'plugin.alreadyCollected': 'Plugin {name} is already collected',
+  'plugin.imported': 'Imported plugin {name}',
+  'plugin.collectResult': 'Collected: {collected} new, {unchanged} already collected',
+  'plugin.replaceCollectionConfirm': 'A plugin with this name is already collected. Replace it with {source}?',
+  'plugin.tagsSaved': 'Updated tags for {name}',
+  'plugin.noteSaved': 'Updated note for {name}',
+  'plugin.renamedTag': 'Renamed the tag on {count} plugin(s)',
+  'plugin.helpNavMove': 'Change layer, or move in the list / tag column',
+  'plugin.helpNavTab': 'Move within the main tabs, agent row, or tag column',
+  'plugin.helpNavAgent': 'Switch agent from any layer',
+  'plugin.helpNavFilter': 'Filter',
+  'plugin.helpNavDetail': 'Collection: enter the detail column to edit tags or note',
+  'plugin.helpSelectToggle': 'Toggle selection',
+  'plugin.helpSelectEnter': 'Collection: install current or selected (choose project/global and agents first)',
+  'plugin.helpCollectImport': 'Collect current or selected from Project / Global',
+  'plugin.helpMore': 'More actions (import from local directory or Git repository)',
+  'plugin.helpDelete': 'Collection: delete; Project / Global: uninstall',
   'mcp.namePrompt': 'MCP name:',
   'mcp.transportPrompt': 'Transport',
   'mcp.commandPrompt': 'Command (with args)',

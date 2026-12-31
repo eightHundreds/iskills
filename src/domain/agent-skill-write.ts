@@ -16,20 +16,26 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   AGENTS,
   PROJECT_SKILL_DIRS,
+  UNTAGGED_SKILL_DIR,
   assertRelativePath,
   assertSkillName,
+  assertTagDirName,
   baselinePath,
   classifyCollectionMatch,
   collectionPaths,
+  collectionSkillPath,
   discoverSkills,
   exists,
+  findCollectionSkillPath,
   isExactSymlink,
+  listCollectionSkillDirEntries,
   metadataPath,
   parseGitSource,
   pathPresent,
   readMetadata,
   readSkill,
   readState,
+  requireCollectionSkillPath,
   validateSkillTree,
   writeMetadata,
   writeState,
@@ -45,6 +51,8 @@ import {
   materializeSkillReferences,
   removeSkillLocations,
   unbindCollectedSkillSource,
+  updateCollectionSkillMetadata,
+  updateCollectionSkillMetadataBatch,
   type InstallCollectionSkillInput,
 } from './collection-write.js';
 import { installSkillTarget } from './install-target.js';
@@ -71,8 +79,7 @@ import {
 } from './operation.js';
 import {
   renameTagInList,
-  writeTagRenameBatch,
-  normalizeNewTagName,
+  normalizeNewSkillTagName,
 } from './tags.js';
 import { updateGitSkill, detectRenamedSkillPath, readPrivateSkillNames } from './git.js';
 import { runGit } from './process.js';
@@ -127,7 +134,7 @@ export function metadataPatch(
       'usage.invalidArguments',
       'The same tag cannot be added and removed.',
     );
-  tags = [...new Set([...tags, ...add].map(normalizeNewTagName))].filter(
+  tags = [...new Set([...tags, ...add].map(normalizeNewSkillTagName))].filter(
     (tag) => !remove.includes(tag),
   );
   return {
@@ -341,7 +348,7 @@ export async function executeSkillWrite(
         'usage.invalidArguments',
         'Two tag names are required.',
       );
-    normalizeNewTagName(to!);
+    normalizeNewSkillTagName(to!);
     const selected = await requireSkills([], true);
     if (selected.some((skill) => skill.namespace?.name === from)) throw new OperationFailure('usage.invalidArguments', 'Rename a namespace through the namespace command.');
     const changes = selected.flatMap((before) => {
@@ -358,7 +365,7 @@ export async function executeSkillWrite(
             reason: 'same-value',
             affectedNames: changes.map((change) => change.before.name),
           },
-          execute: () => writeTagRenameBatch(changes, writeMetadata),
+          execute: () => updateCollectionSkillMetadataBatch(changes),
         },
       ],
       dryRun,
@@ -398,8 +405,9 @@ export async function executeSkillWrite(
     : new Set<string>();
   if (command === 'skill.create') {
     const name = names[0]!;
-    const target = join(collectionPaths().skills, name);
-    const present = await pathPresent(target);
+    const existing = await findCollectionSkillPath(name);
+    const target = existing ?? collectionSkillPath(name, []);
+    const present = Boolean(existing);
     const privacyChanged = options.private === true && !privateNames.has(name);
     let item: Record<string, unknown> = {
       name,
@@ -431,18 +439,21 @@ export async function executeSkillWrite(
       },
     });
   } else if (command === 'skill.adopt') {
+    const entries = await listCollectionSkillDirEntries();
+    const byName = new Map(entries.map((entry) => [entry.name, entry]));
     const candidates = options.all
-      ? (
-          await readdir(collectionPaths().skills, {
-            withFileTypes: true,
-          }).catch(() => [])
-        )
-          .filter((entry) => entry.isDirectory())
-          .map((entry) => entry.name)
-          .sort()
+      ? entries.map((entry) => entry.name).sort()
       : names;
     for (const name of candidates) {
-      const skill = await readSkill(join(collectionPaths().skills, name));
+      const entry = byName.get(name);
+      if (!entry) {
+        throw new OperationFailure(
+          'usage.selectionNotFound',
+          'The skill directory was not found in the collection.',
+          { name },
+        );
+      }
+      const skill = await readSkill(entry.path);
       if (skill.name !== name)
         throw new OperationFailure(
           'source.invalidSkill',
@@ -452,6 +463,7 @@ export async function executeSkillWrite(
         );
       const present = await pathPresent(metadataPath(name));
       const privacyChanged = options.private === true && !privateNames.has(name);
+      const tags = entry.bucket === UNTAGGED_SKILL_DIR ? [] : [assertTagDirName(entry.bucket)];
       plans.push({
         item: {
           name,
@@ -465,7 +477,7 @@ export async function executeSkillWrite(
           if (!present) await writeMetadata({
             name,
             description: skill.description,
-            tags: [],
+            tags,
             note: '',
             source: { type: 'unknown' },
           });
@@ -475,8 +487,8 @@ export async function executeSkillWrite(
   } else if (command === 'skill.remove') {
     const state = await readState();
     for (const name of names) {
-      const target = join(collectionPaths().skills, name);
-      if (await pathPresent(target)) {
+      const target = await findCollectionSkillPath(name);
+      if (target) {
         const skill = await readSkill(target);
         if (skill.name !== name || (await lstat(target)).isSymbolicLink())
           throw new OperationFailure(
@@ -488,17 +500,19 @@ export async function executeSkillWrite(
       const links = state.links.filter((link) => link.skill === name);
       const origin = links.find((link) => link.kind === 'origin');
       const restore =
-        origin && (await isExactSymlink(origin.path, target))
+        target && origin && (await isExactSymlink(origin.path, target))
           ? origin.path
           : null;
       const usage = [];
-      for (const link of links.filter((link) => link.kind === 'usage'))
-        if (await isExactSymlink(link.path, target)) usage.push(link.path);
+      if (target) {
+        for (const link of links.filter((link) => link.kind === 'usage'))
+          if (await isExactSymlink(link.path, target)) usage.push(link.path);
+      }
       plans.push({
         item: {
           name,
           action: 'remove',
-          status: (await pathPresent(target)) ? 'planned' : 'unchanged',
+          status: target ? 'planned' : 'unchanged',
           reason: 'absent',
           restoredOrigin: restore,
           removedUsagePaths: usage,
@@ -541,7 +555,7 @@ export async function executeSkillWrite(
           execute: async () => {
             if (privacyChanged)
               await setSkillPrivate(collectionPaths().root, before.name, options.private === true);
-            if (metadataChanged) await writeMetadata(after);
+            if (metadataChanged) await updateCollectionSkillMetadata(before, after);
           },
         });
       } else if (command === 'skill.source.unbind') {
@@ -635,14 +649,14 @@ export async function executePreparedSkillImports(
     : new Set<string>();
   for (const input of inputs) {
     await validateSkillTree(input.sourceTree);
-    const target = join(collectionPaths().skills, input.name);
+    const target = await findCollectionSkillPath(input.name);
     let item: Record<string, unknown> = {
       name: input.name,
       action: 'import',
       status: 'planned',
       source: input.metadata.source,
     };
-    if (await pathPresent(target)) {
+    if (target) {
       const match = await classifyCollectionMatch(
         await readMetadata(input.name),
         input.metadata,
@@ -680,7 +694,7 @@ export async function bindSource(
   let backedUp = false;
   let baselineInstalled = false;
   try {
-    await cp(join(paths.skills, before.name), join(transaction, 'new'), {
+    await cp(await requireCollectionSkillPath(before.name), join(transaction, 'new'), {
       recursive: true,
     });
     if (await pathPresent(baseline)) {
@@ -931,7 +945,7 @@ async function importSkills(
                 if (plan.item.status === 'unchanged') continue;
                 if (signal.aborted) throw new OperationFailure('execution.interrupted', 'The operation was interrupted.', {}, 130);
                 const name = String(plan.item.name);
-                const existed = await pathPresent(join(collectionPaths().skills, name));
+                const existed = Boolean(await findCollectionSkillPath(name));
                 try { await plan.execute(); }
                 catch (error) { plan.item.status = 'failed'; throw error; }
                 if (!existed) newlyImported.push(name);
@@ -967,11 +981,10 @@ async function importSkills(
           actual.startsWith(`${collectionRoot}${sep}`)
         ) {
           const metadata = await readMetadata(skill.name);
+          const existingSkillPath = await findCollectionSkillPath(skill.name);
           if (
-            actual !==
-              (await canonicalizePath(
-                join(collectionPaths().skills, skill.name),
-              )) ||
+            !existingSkillPath ||
+            actual !== (await canonicalizePath(existingSkillPath)) ||
             metadata.source.type !== 'local'
           )
             throw new OperationFailure(
@@ -992,10 +1005,11 @@ async function importSkills(
       const unresolvedReferences = namespace
         ? (await markdownSkillInvocations(actual)).filter((reference) => sourceNames.includes(reference) && (!collectedOriginals.has(reference) || (sourceCounts.get(reference) ?? 0) > 1))
         : [];
+      const importTags = strings(options, 'tag').map(normalizeNewSkillTagName);
       const metadata: SkillMetadata = {
         name: collectedName,
         description: skill.description,
-        tags: [...new Set([...strings(options, 'tag'), ...(namespace ? [namespace] : [])])],
+        tags: [...new Set([...importTags, ...(namespace ? [namespace] : [])])],
         note: '',
         source,
         ...(namespace ? { namespace: { name: namespace, originalName: skill.name, sourceNames } } : {}),
@@ -1006,7 +1020,8 @@ async function importSkills(
         await cp(actual, sourceTree, { recursive: true });
         await transformSkillTree(sourceTree, collectedName, new Map(uniqueSourceSkillNames(sourceNames).map((name) => [name, namespacedSkillName(namespace, name)])));
       }
-      const target = join(collectionPaths().skills, collectedName);
+      const existingTarget = await findCollectionSkillPath(collectedName);
+      const target = collectionSkillPath(collectedName, metadata.tags);
       let item: Record<string, unknown> = {
         name: collectedName,
         action: 'import',
@@ -1019,12 +1034,13 @@ async function importSkills(
           ? { originPath: actual, moved: true, originLink: actual }
           : {}),
       };
-      if (await pathPresent(target)) {
+      if (existingTarget) {
         const current = await readMetadata(collectedName);
         const match = await classifyCollectionMatch(current, metadata);
         if (match === 'same-source')
           item = {
             ...item,
+            collectionPath: existingTarget,
             status: options.private && !privateNames.has(collectedName) ? 'planned' : 'unchanged',
             reason: 'same-source',
             source: current.source,
@@ -1033,7 +1049,7 @@ async function importSkills(
               ? {
                   originPath: current.source.path,
                   originLink: current.source.path &&
-                    await isExactSymlink(current.source.path, target)
+                    await isExactSymlink(current.source.path, existingTarget)
                       ? current.source.path
                       : null,
                 }
@@ -1065,7 +1081,7 @@ async function importSkills(
               oldRules = await readRepositoryNamespaceRules();
               await writeJson(join(collectionPaths().root, 'namespaces.json'), { ...oldRules, [identity]: namespace });
             }
-            if (options.private && (await pathPresent(target)) &&
+            if (options.private && existingTarget &&
                 await classifyCollectionMatch(await readMetadata(collectedName), metadata) === 'same-source') {
               await setSkillPrivate(collectionPaths().root, collectedName, true);
               return;
@@ -1158,11 +1174,13 @@ async function installSkills(
     ? await Promise.all(
         sources.map((path) => readSkill(resolve(project, path))),
       )
-    : (await requireSkills(validateNames([...new Set(request.names)]))).map(
-        (skill) => ({
-          ...skill,
-          path: join(collectionPaths().skills, skill.name),
-        }),
+    : await Promise.all(
+        (await requireSkills(validateNames([...new Set(request.names)]))).map(
+          async (skill) => ({
+            ...skill,
+            path: await requireCollectionSkillPath(skill.name),
+          }),
+        ),
       );
   for (const skill of selected)
     await validateSkillTree(await realpath(skill.path));
@@ -1481,7 +1499,7 @@ async function updateSkills(
         item,
         execute: async () => {
           const result = await updateGitSkill(
-            { ...skill, path: join(collectionPaths().skills, skill.name) },
+            { ...skill, path: await requireCollectionSkillPath(skill.name) },
             options['allow-delete'] === true,
             { quietDelete: true, ...(cloned ? { clone: cloned } : {}) },
           );

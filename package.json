@@ -34,6 +34,8 @@
     "test:fast": "pnpm run -s build && bun ./node_modules/vitest/vitest.mjs run --project parallel",
     "test:git": "pnpm run -s build && bun ./node_modules/vitest/vitest.mjs run --project git --project git-sync --project git-write --project git-async",
     "test:tty": "pnpm run -s build && bun ./node_modules/vitest/vitest.mjs run --project tty",
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix",
     "type-check": "tsc --noEmit",
     "prepack": "pnpm run build"
   },
@@ -54,6 +56,7 @@
     "@types/node": "^24.0.0",
     "@types/react": "^19.2.0",
     "@xterm/headless": "^6.0.0",
+    "oxlint": "1.96.0",
     "typescript": "^7.0.0",
     "vitest": "^4.1.10"
   }

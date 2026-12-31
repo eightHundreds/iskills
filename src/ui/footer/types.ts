@@ -28,13 +28,14 @@ export type FooterView =
       mode: 'empty';
     };
 
-export type FooterEnterAction = 'add' | 'detail' | 'view' | null;
+export type FooterEnterAction = 'add' | 'install' | 'detail' | 'view' | null;
 
 export type FooterBrowseFocus = 'tabs' | 'agents' | 'tags' | 'list' | 'detail';
 
 export interface FooterBrowseCapabilities {
   focus: FooterBrowseFocus;
   canDelete: boolean;
+  deleteLabel?: 'delete' | 'uninstall';
   enterAction: FooterEnterAction;
   canTag: boolean;
   canRenameTag?: boolean;

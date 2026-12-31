@@ -23,6 +23,9 @@ export const zh = {
   'common.detail': '详情',
   'common.view': '查看',
   'common.collect': '收藏',
+  'common.install': '安装',
+  'common.uninstall': '卸载',
+  'common.import': '导入',
   'common.openSource': '打开来源',
   'common.more': '更多',
   'common.tags': '标签',
@@ -37,6 +40,8 @@ export const zh = {
   'common.git': 'Git',
   'common.unknown': '未知',
   'common.skill': '技能',
+  'common.mcp': 'MCP',
+  'common.plugin': '插件',
   'common.copy': '复制',
   'common.symlink': '软链',
   'common.project': '当前项目',
@@ -168,6 +173,24 @@ export const zh = {
 
 运行 \`iskills help mcp <动作>\` 查看详细参数、选项与 JSON 示例。
 `,
+  'help.plugin': `用法：
+  iskills plugin                       （有 TTY 时打开 Agent Plugin 浏览器）
+  iskills plugin <动作> [参数] [选项]  （非交互；输出单个 JSON 文档）
+
+动作列表：
+  list                 列出收藏的 Agent Plugin
+  show <名称>          查看指定插件、组件与安装位置
+  locations            列出已安装插件位置及不透明 selector
+  import               导入标准 Agent Plugin（--git, --local, --path）
+  add <名称...>        将收藏插件安装到指定 Agent（--agent, --scope）
+  update <名称...>     从记录的来源更新收藏插件（--all）
+  uninstall <selector> 从目标 Agent 移除插件（需要 --yes）
+  remove <名称...>     从收藏夹移除插件（需要 --yes）
+  edit <名称>          修改标签与备注（--tags, --add-tag, --remove-tag, --note）
+  tag rename <旧> <新> 全局重命名插件标签
+
+运行 \`iskills help plugin <动作>\` 查看详细参数、选项与 JSON 示例。
+`,
   'help.root': `Skill 收藏夹
 
 用法：
@@ -179,10 +202,12 @@ export const zh = {
   import [来源]      交互式导入本地或 Git 来源到收藏夹（需 TTY）
   config             打开配置界面（需 TTY）
   mcp                打开 MCP 配置浏览器（需 TTY）
+  plugin             打开 Agent Plugin 浏览器（需 TTY）
 
 非交互式 Agent 命令（纯 Node 运行，免 TTY，始终输出单一 JSON）：
   skill <动作>       技能发现、导入、安装、位置查看与维护
   mcp <动作>         MCP 配方创建、导入、安装到 Agent、密钥与启停
+  plugin <动作>      标准 Agent Plugin 收藏与安装
   collection <动作>  收藏夹 Git 仓库初始化与显式同步
   config get|set     读取或修改全局配置项（locale, mcpSecretsInGit）
   agents             查看本机支持的 Agent 列表及路径配置
@@ -192,7 +217,7 @@ export const zh = {
   -h, --help         显示帮助（可用 iskills help <命令路径> 查看具体子命令）
   -v, --version      显示版本
 
-提示：运行 \`iskills help skill\` 或 \`iskills help mcp\` 可列出该模块的所有可用动作。
+提示：运行 \`iskills help skill\`、\`iskills help mcp\` 或 \`iskills help plugin\` 可列出该模块的所有可用动作。
 `,
   'config.localeTitle': 'UI 语言',
   'config.localeSystem': '跟随系统',
@@ -212,7 +237,10 @@ export const zh = {
   'domain.skillExistsInCollection': '收藏夹已存在同名技能：{name}',
   'domain.gitCommitFailed': '警告：收藏夹 Git 提交失败：{error}',
   'domain.importFailedRollback': '导入失败：{error}；回滚失败：{rollback}',
-  'domain.invalidTagName': '标签名称不能为空或包含逗号：{name}',
+  'domain.invalidTagName': '标签名称不合法（不能为空，不能包含逗号、路径分隔符、控制字符、以点开头或使用保留名 _untagged）：{name}',
+  'domain.tagDirCaseConflict': '标签目录「{tag}」与已有目录「{existing}」仅大小写不同，存在冲突。',
+  'domain.duplicateSkillInCollection': '技能「{name}」同时存在于多个标签目录：{paths}',
+  'domain.migrateFailedRollback': '迁移失败：{error}；回滚失败：{rollback}',
   'domain.renameTagFailedRollback': '重命名标签失败：{error}；回滚失败：{rollback}',
   'domain.warnConflictCleanup': '警告：旧冲突目录清理失败：{error}',
   'domain.warnReplaceBackupCleanup': '警告：替换备份清理失败：{error}',
@@ -274,6 +302,50 @@ export const zh = {
   'mcp.createNeedsFields': '创建 MCP 需要传输和启动方式',
   'mcp.ttyRequired': 'MCP 界面需要 stdin 和 stdout TTY；当前终端不支持。',
   'cli.unknownMcpCommand': '未知 mcp 子命令：{command}',
+  'plugin.ttyRequired': 'Agent Plugin 界面需要 stdin 和 stdout TTY；当前终端不支持。',
+  'cli.unknownPluginCommand': '未知 plugin 子命令：{command}',
+  'plugin.title': 'Agent Plugins',
+  'plugin.empty': '暂无插件',
+  'plugin.selectToView': '选择左侧插件查看详情',
+  'plugin.skills': '技能',
+  'plugin.mcps': 'MCP',
+  'plugin.locations': '安装位置',
+  'plugin.installTitle': '安装插件',
+  'plugin.pluginLine': '插件：{names}',
+  'plugin.targetsTab': '目标 Agent',
+  'plugin.targetsLine': '安装到：{value}',
+  'plugin.noWritableAgents': '没有可写入的 Agent 插件目录',
+  'plugin.replaceTargetConfirm': '替换 {agent} 中已有的插件 {name}？',
+  'plugin.installResult': '安装完成：新增 {committed}，未变化 {unchanged}',
+  'plugin.updateResult': '更新完成：已更新 {updated}，未变化 {unchanged}',
+  'plugin.deleteCollectionConfirm': '从收藏夹移除 {name}？已安装的位置会保留。',
+  'plugin.removeResult': '已从收藏夹移除 {count} 个插件',
+  'plugin.uninstallConfirm': '从 {agent}（{scope}）卸载插件 {name}？',
+  'plugin.uninstallResult': '已卸载 {count} 个插件位置',
+  'plugin.importTitle': '导入 Agent Plugin',
+  'plugin.importLocal': '从本地目录导入',
+  'plugin.importGit': '从 Git 仓库导入',
+  'plugin.localPrompt': '插件目录',
+  'plugin.gitPrompt': 'Git 来源（owner/repo 或 URL）',
+  'plugin.gitPathPrompt': '仓库中的插件路径',
+  'plugin.importing': '正在导入插件…',
+  'plugin.alreadyCollected': '插件 {name} 已在收藏夹中',
+  'plugin.imported': '已导入插件 {name}',
+  'plugin.collectResult': '收藏完成：新增 {collected}，已在收藏夹 {unchanged}',
+  'plugin.replaceCollectionConfirm': '收藏夹已有同名插件，替换为 {source}？',
+  'plugin.tagsSaved': '已更新 {name} 的标签',
+  'plugin.noteSaved': '已更新 {name} 的备注',
+  'plugin.renamedTag': '已重命名 {count} 个插件的标签',
+  'plugin.helpNavMove': '换层，或在列表 / 标签列移动',
+  'plugin.helpNavTab': '在主 Tab、Agent、标签列内移动',
+  'plugin.helpNavAgent': '切换 Agent（任意层）',
+  'plugin.helpNavFilter': '筛选',
+  'plugin.helpNavDetail': '收藏夹：进入详情列编辑标签或备注',
+  'plugin.helpSelectToggle': '切换选中',
+  'plugin.helpSelectEnter': '收藏夹：安装当前项或已选（先选当前项目/全局和 Agent）',
+  'plugin.helpCollectImport': '从项目 / 全局收藏当前项或已选',
+  'plugin.helpMore': '更多操作（从本地目录或 Git 仓库导入）',
+  'plugin.helpDelete': '收藏夹：删除；项目 / 全局：卸载',
   'mcp.namePrompt': 'MCP 名称：',
   'mcp.transportPrompt': '传输',
   'mcp.commandPrompt': '命令（含参数）',

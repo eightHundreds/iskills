@@ -1,4 +1,4 @@
-import { errorMessage } from './core.js';
+import { assertTagDirName, errorMessage } from './core.js';
 import { DomainError } from './errors.js';
 
 export interface TagRenameChange<T> {
@@ -17,6 +17,10 @@ export function normalizeNewTagName(value: string): string {
     throw new DomainError('domain.invalidTagName', { name: value });
   }
   return tag;
+}
+
+export function normalizeNewSkillTagName(value: string): string {
+  return assertTagDirName(normalizeNewTagName(value));
 }
 
 export function renameTagInList(

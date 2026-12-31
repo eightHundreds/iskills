@@ -6,6 +6,7 @@ import {
   printHelp,
 } from './commands/index.js';
 import { commandMcp } from './commands/mcp.js';
+import { commandPlugin } from './commands/plugin.js';
 import { commitCollection, ensureCollection } from './domain/core.js';
 import { finalizeResolvedConflicts } from './domain/git.js';
 import { DomainError } from './domain/errors.js';
@@ -32,6 +33,7 @@ const PUBLIC_COMMANDS = new Set([
   'import',
   'config',
   'mcp',
+  'plugin',
 ]);
 
 function isInterrupt(error: unknown): boolean {
@@ -77,6 +79,7 @@ async function run(argv: string[]): Promise<void> {
   if (command === 'search') return commandSearch(rest);
   if (command === 'config') return commandConfig(rest);
   if (command === 'mcp') return commandMcp(rest);
+  if (command === 'plugin') return commandPlugin(rest);
 
   if (!command && (!process.stdin.isTTY || !process.stdout.isTTY)) {
     throw new DomainError('cli.mainTtyRequired');

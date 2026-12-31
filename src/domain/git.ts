@@ -20,6 +20,7 @@ import {
   readMetadata,
   readSkill,
   readState,
+  requireCollectionSkillPath,
   sourceSkillFile,
   validateSkillTree,
   writeMetadata,
@@ -76,19 +77,56 @@ export async function readPrivateSkillNames(root = collectionPaths().root): Prom
   return [...new Set((value as string[]).map(assertSkillName))];
 }
 
-function privateSkillPaths(names: string[]): string[] {
-  return names.flatMap((name) => [`skills/${name}`, `metadata/${name}.json`]);
+/** Identify tree paths belonging to private skills across flat and tag-subdir layouts. */
+function findPrivatePathsInList(paths: readonly string[], privateNames: readonly string[]): string[] {
+  if (!privateNames.length) return [];
+  const privateSet = new Set(privateNames);
+  const flatSkillRoots = new Set<string>();
+  const bucketDirsWithSkills = new Set<string>();
+  for (const path of paths) {
+    if (!path.startsWith('skills/')) continue;
+    const parts = path.split('/');
+    // `skills/<name>/SKILL.md` -> flat legacy skill root.
+    if (parts.length === 3 && parts[2] === 'SKILL.md') flatSkillRoots.add(parts[1]!);
+    // `skills/<bucket>/<name>/SKILL.md` -> tag bucket directory.
+    if (parts.length === 4 && parts[3] === 'SKILL.md') bucketDirsWithSkills.add(parts[1]!);
+  }
+  return paths.filter((path) => {
+    if (path === 'namespaces.json' || path === '.local/private-skills.json') return true;
+    if (path.startsWith('metadata/') && path.endsWith('.json')) {
+      const name = path.slice('metadata/'.length, -'.json'.length);
+      return !name.includes('/') && privateSet.has(name);
+    }
+    if (!path.startsWith('skills/')) return false;
+    const parts = path.split('/');
+    if (parts.length < 3) return false;
+    const first = parts[1]!;
+    const second = parts[2]!;
+    // Tag-subdir layout: `skills/<bucket>/<privateName>/...`
+    if (parts.length >= 4 && privateSet.has(second) && !flatSkillRoots.has(first)) return true;
+    // Legacy flat layout: `skills/<privateName>/...` (never falsely match a tag bucket with a public skill inside).
+    if (privateSet.has(first)) {
+      if (flatSkillRoots.has(first)) return true;
+      if (parts.length === 3 && !bucketDirsWithSkills.has(first)) return true;
+    }
+    return false;
+  });
 }
 
 /** Exclusion pathspecs for collection add/status, including previously tracked paths. */
-export function privateSkillExcludePathspecs(names: string[]): string[] {
+export function privateSkillExcludePathspecs(
+  names: string[],
+  flatNames?: readonly string[],
+): string[] {
   const escapeGlob = (name: string) => name.replace(/[?*\[\\]/g, (char) => `[${char === '\\' ? '\\\\' : char}]`);
+  const flatList = (flatNames ?? names).map(assertSkillName);
   // The leading **/ also prevents git add from reporting ignored excluded files.
   return [
     ...names.map(assertSkillName).flatMap((name) => [
-      `:(top,exclude,glob)**/skills/${escapeGlob(name)}/**`,
+      `:(top,exclude,glob)**/skills/*/${escapeGlob(name)}/**`,
       `:(top,exclude,glob)**/metadata/${escapeGlob(name)}.json`,
     ]),
+    ...flatList.map((name) => `:(top,exclude,glob)**/skills/${escapeGlob(name)}/**`),
     ...(names.length ? [':(top,exclude,literal)namespaces.json'] : []),
   ];
 }
@@ -98,6 +136,10 @@ export function privateSkillExcludePathspecs(names: string[]): string[] {
  */
 export async function preparePrivateSkillsForGit(root = collectionPaths().root): Promise<string[]> {
   const names = await readPrivateSkillNames(root);
+  const flatPrivateNames: string[] = [];
+  for (const name of names) {
+    if (await exists(join(root, 'skills', name, 'SKILL.md'))) flatPrivateNames.push(name);
+  }
   const excludePath = resolve(root, await runGit(['-C', root, 'rev-parse', '--git-path', 'info/exclude']));
   let existing = '';
   try { existing = await readFile(excludePath, 'utf8'); }
@@ -110,7 +152,11 @@ export async function preparePrivateSkillsForGit(root = collectionPaths().root):
   if (begin !== -1) existing = existing.slice(0, begin) + existing.slice(end + PRIVATE_EXCLUDE_END.length).replace(/^\r?\n/, '');
   const escapePattern = (path: string) => path.replace(/([\\*?\[\]])/g, '\\$1').replace(/ +$/, (spaces) => '\\ '.repeat(spaces.length));
   const patterns = [
-    ...names.flatMap((name) => [`/${escapePattern(`skills/${name}`)}/**`, `/${escapePattern(`metadata/${name}.json`)}`]),
+    ...names.flatMap((name) => [
+      `/skills/*/${escapePattern(name)}/**`,
+      `/${escapePattern(`metadata/${name}.json`)}`,
+    ]),
+    ...flatPrivateNames.map((name) => `/${escapePattern(`skills/${name}`)}/**`),
     ...(names.length ? ['/namespaces.json'] : []),
   ];
   const block = [PRIVATE_EXCLUDE_BEGIN, ...patterns, PRIVATE_EXCLUDE_END, ''].join('\n');
@@ -122,31 +168,43 @@ export async function preparePrivateSkillsForGit(root = collectionPaths().root):
     await mkdir(dirname(excludePath), { recursive: true });
     await writeFile(excludePath, next);
   }
-  const paths = [...privateSkillPaths(names), '.local/private-skills.json', ...(names.length ? ['namespaces.json'] : [])];
-  if (paths.length) {
-    await runGit(['-C', root, 'rm', '-r', '--cached', '--force', '--ignore-unmatch', '--', ...paths.map((path) => `:(top,literal)${path}`)]);
+  if (names.length) {
+    const tracked = (await runGit(['-c', 'core.quotepath=false', '-C', root, 'ls-files', '--', 'skills', 'metadata', 'namespaces.json', '.local/private-skills.json']))
+      .split('\n')
+      .filter(Boolean);
+    const matching = findPrivatePathsInList(tracked, names);
+    if (matching.length) {
+      await runGit(['-C', root, 'rm', '--cached', '--force', '--ignore-unmatch', '--', ...matching.map((path) => `:(top,literal)${path}`)]);
+    }
   }
-  return privateSkillExcludePathspecs(names);
+  return privateSkillExcludePathspecs(names, flatPrivateNames);
 }
 
 async function assertPrivateTreeSafe(root: string, commit: string): Promise<void> {
-  const paths = privateSkillPaths(await readPrivateSkillNames(root));
-  if (!paths.length) return;
-  const found = await runGit(['-C', root, 'ls-tree', '-r', '--name-only', commit, '--', ...paths.map((path) => `:(top,literal)${path}`)]);
-  if (found) throw new Error('remote contains a private skill; refusing to overwrite local files');
+  const names = await readPrivateSkillNames(root);
+  if (!names.length) return;
+  const files = (await runGit(['-c', 'core.quotepath=false', '-C', root, 'ls-tree', '-r', '--name-only', commit, '--', 'skills', 'metadata']))
+    .split('\n')
+    .filter(Boolean);
+  if (findPrivatePathsInList(files, names).length) {
+    throw new Error('remote contains a private skill; refusing to overwrite local files');
+  }
 }
 
 /** Refuse to transmit any new commit whose tree contains a currently private skill. */
 async function assertPrivateHistorySafe(root: string, head: string, remoteHead?: string): Promise<void> {
-  const paths = privateSkillPaths(await readPrivateSkillNames(root));
-  if (!paths.length) return;
+  const names = await readPrivateSkillNames(root);
+  if (!names.length) return;
   // Older versions committed the shared namespace manifest, which may disclose
   // a private repository even when its skill tree was excluded.
-  paths.push('namespaces.json');
   const commits = (await runGit(['-C', root, 'rev-list', head, ...(remoteHead ? [`^${remoteHead}`] : [])])).split('\n').filter(Boolean);
   for (const commit of commits) {
-    const found = await runGit(['-C', root, 'ls-tree', '-r', '--name-only', commit, '--', ...paths.map((path) => `:(top,literal)${path}`)]);
-    if (found) throw new Error('private skill exists in commits that would be pushed; remove it from the outgoing history first');
+    const files = (await runGit(['-c', 'core.quotepath=false', '-C', root, 'ls-tree', '-r', '--name-only', commit, '--', 'skills', 'metadata', 'namespaces.json']))
+      .split('\n')
+      .filter(Boolean);
+    if (findPrivatePathsInList(files, names).length) {
+      throw new Error('private skill exists in commits that would be pushed; remove it from the outgoing history first');
+    }
   }
 }
 
@@ -428,7 +486,7 @@ async function prepareDirectoryMerge(
 
   await runGit(['-C', workspace, 'checkout', '--quiet', '-b', 'local', base]);
   await clearDirectory(workspace, true);
-  await copyDirectoryContents(join(paths.skills, name), workspace);
+  await copyDirectoryContents(await requireCollectionSkillPath(name), workspace);
   if (namespace) {
     await rewriteMarkdownSiblingPaths(workspace, legacySiblingPathMapping(namespace.name, baseNames ?? namespace.sourceNames));
   }

@@ -525,6 +525,8 @@ export function McpBrowser({
           tagActive={focus === 'tags'}
           listActive={focus === 'list'}
           detailActive={focus === 'detail'}
+          listTitle={t('common.mcp')}
+          emptyPeekHint={t('mcp.selectToView')}
           onTagIndex={(index) => {
             const patch = browseSessionClickTag(navRef.current, tagOptions, index);
             if (patch) applySession(patch);

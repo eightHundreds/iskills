@@ -614,8 +614,17 @@ export function Browser({
           return finish({ type: 'update', skills: updateable });
         }
       }
-      if (input === 't' && tab === 'collection' && selectedCollection.length) {
-        return finish({ type: 'tags', skills: selectedCollection });
+      const tagTargets = selectedCollection.length
+        ? selectedCollection
+        : row?.type === 'skill'
+          ? [row.skill as CollectedSkill]
+          : [];
+      if (input === 't' && tab === 'collection' && tagTargets.length) {
+        const only = tagTargets[0];
+        if (tagTargets.length === 1 && only) {
+          return finish({ type: 'editTags', skill: only });
+        }
+        return finish({ type: 'tags', skills: tagTargets });
       }
       const removableCollection = tab === 'collection'
         ? selectedCollection.length

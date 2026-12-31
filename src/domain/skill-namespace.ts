@@ -1,6 +1,25 @@
 import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
-import { baselinePath, collectionPaths, ensureCollection, isExactSymlink, listCollection, metadataPath, normalizeGitRepositoryIdentity, pathPresent, readJson, readState, writeJson, writeMetadata, writeState } from './core.js';
+import {
+  assertNoTagDirCaseConflict,
+  baselinePath,
+  collectionPaths,
+  collectionSkillPath,
+  ensureCollection,
+  isExactSymlink,
+  listCollection,
+  metadataPath,
+  normalizeGitRepositoryIdentity,
+  pathPresent,
+  readJson,
+  readState,
+  removeEmptySkillBucket,
+  requireCollectionSkillPath,
+  skillTagDir,
+  writeJson,
+  writeMetadata,
+  writeState,
+} from './core.js';
 import type { SkillMetadata } from './types.js';
 
 export type RepositoryNamespaceRules = Record<string, string>;
@@ -216,19 +235,38 @@ export async function applyRepositoryNamespace(
       invocations.set(oldName, newName);
     }
   }
+  const oldPaths = new Map<string, string>();
+  const afterPaths = new Map<string, string>();
+  const oldPathSet = new Set<string>();
+  const targetBuckets = new Set<string>();
+  for (const change of changes) {
+    const oldPath = await requireCollectionSkillPath(change.before.name);
+    const afterPath = collectionSkillPath(change.after.name, change.after.tags);
+    oldPaths.set(change.before.name, oldPath);
+    afterPaths.set(change.after.name, afterPath);
+    oldPathSet.add(oldPath);
+    targetBuckets.add(skillTagDir(change.after.tags));
+  }
+  for (const bucket of targetBuckets) {
+    await assertNoTagDirCaseConflict(paths.skills, bucket);
+  }
   const linkChanges: Array<{ old: string; next: string; oldTarget: string; nextTarget: string }> = [];
   for (const link of state.links.filter((entry) => oldNames.has(entry.skill))) {
     const newName = mapping.get(link.skill)!;
-    const oldTarget = join(paths.skills, link.skill);
+    const oldTarget = oldPaths.get(link.skill)!;
     if (!(await isExactSymlink(link.path, oldTarget))) continue;
     if (link.kind !== 'usage') throw new Error(`Cannot safely rename a skill with an active ${link.kind} link: ${link.path}`);
     const next = join(dirname(link.path), newName);
     if (next !== link.path && await pathPresent(next)) throw new Error(`Installation target already exists: ${next}`);
-    linkChanges.push({ old: link.path, next, oldTarget, nextTarget: join(paths.skills, newName) });
+    linkChanges.push({ old: link.path, next, oldTarget, nextTarget: afterPaths.get(newName)! });
   }
   const newNames = new Set(changes.map(({ after }) => after.name));
   for (const name of newNames) {
-    if (!oldNames.has(name) && (await pathPresent(join(paths.skills, name)) || await pathPresent(metadataPath(name)) || await pathPresent(baselinePath(name)))) {
+    const afterPath = afterPaths.get(name)!;
+    if (!oldNames.has(name) && (await pathPresent(metadataPath(name)) || await pathPresent(baselinePath(name)))) {
+      throw new Error(`Target already exists: ${name}`);
+    }
+    if (!oldPathSet.has(afterPath) && await pathPresent(afterPath)) {
       throw new Error(`Target already exists: ${name}`);
     }
   }
@@ -244,7 +282,7 @@ export async function applyRepositoryNamespace(
   try {
     for (const [index, change] of changes.entries()) {
       const dir = join(temp, `new-${index}`);
-      await cp(join(paths.skills, change.before.name), dir, { recursive: true, errorOnExist: true });
+      await cp(oldPaths.get(change.before.name)!, dir, { recursive: true, errorOnExist: true });
       if (change.before.namespace) {
         const previous = change.before.namespace;
         const originalPaths = legacySiblingPathMapping(previous.name, previous.sourceNames);
@@ -258,7 +296,7 @@ export async function applyRepositoryNamespace(
       privateInstalled.push(name);
     }
     for (const [index, change] of changes.entries()) {
-      for (const [kind, path] of [['tree', join(paths.skills, change.before.name)], ['metadata', metadataPath(change.before.name)], ['baseline', baselinePath(change.before.name)]] as const) {
+      for (const [kind, path] of [['tree', oldPaths.get(change.before.name)!], ['metadata', metadataPath(change.before.name)], ['baseline', baselinePath(change.before.name)]] as const) {
         if (await pathPresent(path)) {
           await rename(path, join(temp, `old-${index}-${kind}`));
           staged.push(`${index}:${kind}`);
@@ -266,8 +304,10 @@ export async function applyRepositoryNamespace(
       }
     }
     for (const [index, change] of changes.entries()) {
-      await rename(join(temp, `new-${index}`), join(paths.skills, change.after.name));
-      installed.push(join(paths.skills, change.after.name));
+      const afterPath = afterPaths.get(change.after.name)!;
+      await mkdir(dirname(afterPath), { recursive: true });
+      await rename(join(temp, `new-${index}`), afterPath);
+      installed.push(afterPath);
       await writeMetadata(change.after);
       installed.push(metadataPath(change.after.name));
       const oldBaseline = join(temp, `old-${index}-baseline`);
@@ -294,6 +334,7 @@ export async function applyRepositoryNamespace(
     rulesWritten = true;
     await afterChange?.();
     succeeded = true;
+    for (const oldPath of oldPaths.values()) await removeEmptySkillBucket(dirname(oldPath));
   } catch (error) {
     try {
       if (rulesWritten) {
@@ -306,13 +347,16 @@ export async function applyRepositoryNamespace(
         await rm(link.next, { force: true });
         await rename(join(temp, `link-${index}`), link.old);
       }
-      for (const path of installed.reverse()) await rm(path, { recursive: true, force: true });
+      for (const path of installed.reverse()) {
+        await rm(path, { recursive: true, force: true });
+        await removeEmptySkillBucket(dirname(path));
+      }
       for (const name of privateInstalled.reverse()) await setSkillPrivate(paths.root, name, false);
       for (const key of staged.reverse()) {
         const [rawIndex, kind] = key.split(':');
         const index = Number(rawIndex);
         const change = changes[index]!;
-        const dest = kind === 'tree' ? join(paths.skills, change.before.name) : kind === 'metadata' ? metadataPath(change.before.name) : baselinePath(change.before.name);
+        const dest = kind === 'tree' ? oldPaths.get(change.before.name)! : kind === 'metadata' ? metadataPath(change.before.name) : baselinePath(change.before.name);
         await mkdir(dirname(dest), { recursive: true });
         await rename(join(temp, `old-${index}-${kind}`), dest);
       }
